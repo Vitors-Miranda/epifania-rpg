@@ -1,146 +1,56 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
   Dices,
   Flame,
+  Minus,
+  Plus,
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import {
-  ATTRIBUTE_DEFINITIONS,
-  SKILL_DEFINITIONS,
-  type AttributeKey,
-} from '../config/campaignConfig';
-import type { AttributesMap, RollRequest } from '../types/character';
+import type { RollRequest } from '../types/character';
+import { DieFace } from './DieFace';
 
 interface DiceRollerPanelProps {
-  attributes: AttributesMap;
-  skills: Record<string, number>;
-  externalRollRequest: RollRequest | null;
-  hasGift: boolean;
+  rollRequest: RollRequest | null;
   pride: string;
   prideUsedInSession: boolean;
   onPushRoll: (stressAdded: number) => void;
+  onDomHazardSanityLoss: () => void;
   onUsePride: () => void;
 }
 
 interface RollResult {
-  baseDice: number[];
+  dice: number[];
   pushed: boolean;
   pushAddedStress: boolean;
   prideBonusApplied: boolean;
-  gainedWillpower: boolean;
+  allowPush: boolean;
+  isDomInvocation: boolean;
+  domHazardLostSanity: boolean;
 }
 
 function rollD6(): number {
   return Math.floor(Math.random() * 6) + 1;
 }
 
-const PIP_LAYOUTS: Record<number, number[]> = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8],
-};
-
-interface DieFaceProps {
-  value: number;
-  isRolling: boolean;
-  pushed: boolean;
-}
-
-const DieFace: React.FC<DieFaceProps> = ({ value, isRolling, pushed }) => {
-  const isSuccess = value === 6;
-  const isHazard = value === 1;
-  const activePips = PIP_LAYOUTS[value] ?? [];
-
-  let containerClasses =
-    'border-parchment-300 bg-white text-stone-800 shadow-[inset_0_-2px_0_rgba(28,25,23,0.08)]';
-  let pipClass = 'bg-stone-300';
-  let badgeLabel: string | null = null;
-
-  if (isSuccess) {
-    containerClasses =
-      'border-brass-500 bg-argus-900 text-brass-400 shadow-[0_2px_8px_rgba(27,46,36,0.3)]';
-    pipClass = 'bg-brass-400/45';
-    badgeLabel = '✦';
-  } else if (isHazard) {
-    containerClasses = pushed
-      ? 'border-red-500 bg-red-100 text-red-800 shadow-[inset_0_-2px_0_rgba(220,38,38,0.18)]'
-      : 'border-red-300 bg-red-50/90 text-red-700 shadow-[inset_0_-2px_0_rgba(220,38,38,0.12)]';
-    pipClass = 'bg-red-300/70';
-    badgeLabel = '!';
-  }
-
-  return (
-    <div
-      className={`relative flex h-12 w-11 flex-col items-center justify-between rounded-xl border p-1 transition-all duration-150 ${containerClasses} ${
-        isRolling ? 'animate-die-tumble opacity-90' : ''
-      }`}
-      aria-label={`Dado d6: ${value}`}
-    >
-      {/* Badge discreto de sucesso (6) ou azar (1) */}
-      {badgeLabel && !isRolling && (
-        <span
-          className={`absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full font-mono text-[8px] font-bold leading-none shadow-sm ${
-            isSuccess ? 'bg-brass-500 text-white' : 'bg-red-600 text-white'
-          }`}
-        >
-          {badgeLabel}
-        </span>
-      )}
-
-      {/* Número sorteado em grande destaque no topo/centro da face */}
-      <span className="font-mono text-base font-extrabold leading-none tracking-tight">
-        {value}
-      </span>
-
-      {/* Mini matriz 3x3 de pontos clássicos da face do d6 */}
-      <div className="grid grid-cols-3 gap-[2px] pb-0.5">
-        {Array.from({ length: 9 }).map((_, idx) => (
-          <span
-            key={idx}
-            className={`h-1 w-1 rounded-full ${
-              activePips.includes(idx) ? pipClass : 'bg-transparent'
-            }`}
-          />
-        ))}
-      </div>
-    </div>
-  );
-};
-
 export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
-  attributes,
-  skills,
-  externalRollRequest,
-  hasGift,
+  rollRequest,
   pride,
   prideUsedInSession,
   onPushRoll,
+  onDomHazardSanityLoss,
   onUsePride,
 }) => {
-  const [selectedAttribute, setSelectedAttribute] =
-    useState<AttributeKey>('INT');
-  const [selectedSkillId, setSelectedSkillId] = useState<string>('');
+  const [freeMode, setFreeMode] = useState(false);
+  const [freeDiceCount, setFreeDiceCount] = useState(1);
+  const [modifier, setModifier] = useState(0);
   const [result, setResult] = useState<RollResult | null>(null);
   const [isRolling, setIsRolling] = useState(false);
 
   const animTimerRef = useRef<number | null>(null);
   const intervalRef = useRef<number | null>(null);
-
-  const selectedAttrDef =
-    ATTRIBUTE_DEFINITIONS.find((a) => a.key === selectedAttribute) ??
-    ATTRIBUTE_DEFINITIONS[0];
-  const selectedSkillDef = SKILL_DEFINITIONS.find(
-    (s) => s.id === selectedSkillId
-  );
-
-  const attrDice = attributes[selectedAttribute];
-  const skillDice = selectedSkillDef ? skills[selectedSkillDef.id] ?? 0 : 0;
-  const totalBaseDice = attrDice + skillDice;
 
   const stopAnimationTimers = () => {
     if (intervalRef.current !== null) {
@@ -158,30 +68,37 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
   }, []);
 
   const triggerAnimatedRoll = (
-    baseCount: number,
+    count: number,
     options?: {
       keepSixesFrom?: number[];
       pushed?: boolean;
-      gainedWillpower?: boolean;
+      allowPush?: boolean;
+      isDomInvocation?: boolean;
     }
   ) => {
+    const safeCount = Math.max(1, count);
     stopAnimationTimers();
     setIsRolling(true);
 
-    const finalBase = options?.keepSixesFrom
+    const finalDice = options?.keepSixesFrom
       ? options.keepSixesFrom.map((d) => (d === 6 ? 6 : rollD6()))
-      : Array.from({ length: baseCount }, rollD6);
+      : Array.from({ length: safeCount }, rollD6);
 
-    const hasOneOnPush = Boolean(options?.pushed && finalBase.includes(1));
+    const hasOneOnPush = Boolean(options?.pushed && finalDice.includes(1));
+    const hasOneOnDom = Boolean(
+      options?.isDomInvocation && finalDice.includes(1)
+    );
 
     setResult({
-      baseDice: options?.keepSixesFrom
+      dice: options?.keepSixesFrom
         ? options.keepSixesFrom.map((d) => (d === 6 ? 6 : rollD6()))
-        : Array.from({ length: baseCount }, rollD6),
+        : Array.from({ length: safeCount }, rollD6),
       pushed: Boolean(options?.pushed),
       pushAddedStress: false,
       prideBonusApplied: false,
-      gainedWillpower: Boolean(options?.gainedWillpower),
+      allowPush: options?.allowPush ?? true,
+      isDomInvocation: Boolean(options?.isDomInvocation),
+      domHazardLostSanity: false,
     });
 
     intervalRef.current = window.setInterval(() => {
@@ -189,9 +106,9 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
         prev
           ? {
               ...prev,
-              baseDice: options?.keepSixesFrom
+              dice: options?.keepSixesFrom
                 ? options.keepSixesFrom.map((d) => (d === 6 ? 6 : rollD6()))
-                : Array.from({ length: baseCount }, rollD6),
+                : Array.from({ length: safeCount }, rollD6),
             }
           : prev
       );
@@ -201,39 +118,69 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       stopAnimationTimers();
       setIsRolling(false);
       setResult({
-        baseDice: finalBase,
+        dice: finalDice,
         pushed: Boolean(options?.pushed),
         pushAddedStress: hasOneOnPush,
         prideBonusApplied: false,
-        gainedWillpower: Boolean(options?.gainedWillpower),
+        allowPush: options?.allowPush ?? true,
+        isDomInvocation: Boolean(options?.isDomInvocation),
+        domHazardLostSanity: hasOneOnDom,
       });
 
-      // Estresse só é adicionado ao forçar se algum dado tirar 1
       if (options?.pushed) {
         onPushRoll(hasOneOnPush ? 1 : 0);
       }
-    }, 450);
+      if (hasOneOnDom) {
+        onDomHazardSanityLoss();
+      }
+    }, 420);
   };
 
-  // Quando o jogador clica em uma Perícia Selecionada na coluna esquerda, preenche os selects e rola
   useEffect(() => {
-    if (!externalRollRequest) return;
-    setSelectedAttribute(externalRollRequest.attributeKey);
-    setSelectedSkillId(externalRollRequest.skillId ?? '');
-    triggerAnimatedRoll(externalRollRequest.totalDice);
+    if (!rollRequest) return;
+    setFreeMode(false);
+    setModifier(0);
+
+    if (rollRequest.autoRoll) {
+      const total = Math.max(1, rollRequest.baseDice + rollRequest.equipmentDice);
+      triggerAnimatedRoll(total, {
+        allowPush: rollRequest.allowPush,
+        isDomInvocation: rollRequest.isDomInvocation,
+      });
+    } else {
+      setResult(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalRollRequest?.id]);
+  }, [rollRequest?.id]);
+
+  const baseCount = rollRequest?.baseDice ?? 0;
+  const equipCount = rollRequest?.equipmentDice ?? 0;
+  const totalPool = freeMode
+    ? freeDiceCount
+    : Math.max(1, baseCount + equipCount + modifier);
 
   const handleRollClick = () => {
-    triggerAnimatedRoll(totalBaseDice);
+    if (freeMode) {
+      triggerAnimatedRoll(freeDiceCount, {
+        allowPush: true,
+        isDomInvocation: false,
+      });
+      return;
+    }
+    if (!rollRequest) return;
+    triggerAnimatedRoll(totalPool, {
+      allowPush: rollRequest.allowPush,
+      isDomInvocation: rollRequest.isDomInvocation,
+    });
   };
 
   const handlePush = () => {
-    if (!result || result.pushed || isRolling) return;
-    triggerAnimatedRoll(result.baseDice.length, {
-      keepSixesFrom: result.baseDice,
+    if (!result || result.pushed || !result.allowPush || isRolling) return;
+    triggerAnimatedRoll(result.dice.length, {
+      keepSixesFrom: result.dice,
       pushed: true,
-      gainedWillpower: hasGift,
+      allowPush: result.allowPush,
+      isDomInvocation: false,
     });
   };
 
@@ -249,22 +196,21 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
   };
 
   const baseSuccesses = result
-    ? result.baseDice.filter((d) => d === 6).length
+    ? result.dice.filter((d) => d === 6).length
     : 0;
   const totalSuccesses =
     baseSuccesses + (result?.prideBonusApplied ? 1 : 0);
-
-  const baseOnes = result ? result.baseDice.filter((d) => d === 1).length : 0;
+  const onesCount = result ? result.dice.filter((d) => d === 1).length : 0;
 
   return (
     <section
       aria-labelledby="heading-dice-roller"
-      className="rounded-2xl border border-parchment-300 bg-parchment-50 p-4 shadow-sm"
+      className="rounded-2xl border border-parchment-300 bg-parchment-50 p-3.5 shadow-sm"
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
-            <Dices className="h-4 w-4" />
+          <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
+            <Dices className="h-3.5 w-3.5" />
           </div>
           <h2
             id="heading-dice-roller"
@@ -274,94 +220,158 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
           </h2>
         </div>
 
-        <span className="rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[11px] font-bold text-parchment-50">
-          {totalBaseDice}d6
-        </span>
-      </div>
-
-      {/* Seletores compactos de Atributo e Perícia */}
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label
-            htmlFor="roller-attribute-select"
-            className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500"
-          >
-            Atributo
-          </label>
-          <select
-            id="roller-attribute-select"
-            value={selectedAttribute}
-            onChange={(e) => setSelectedAttribute(e.target.value as AttributeKey)}
-            className="w-full rounded-xl border border-parchment-300 bg-white px-2.5 py-2 text-xs font-medium text-stone-800 outline-none focus:border-argus-700"
-          >
-            {ATTRIBUTE_DEFINITIONS.map((def) => (
-              <option key={def.key} value={def.key}>
-                {def.name} ({attributes[def.key]})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="roller-skill-select"
-            className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500"
-          >
-            Perícia
-          </label>
-          <select
-            id="roller-skill-select"
-            value={selectedSkillId}
-            onChange={(e) => setSelectedSkillId(e.target.value)}
-            className="w-full rounded-xl border border-parchment-300 bg-white px-2.5 py-2 text-xs font-medium text-stone-800 outline-none focus:border-argus-700"
-          >
-            <option value="">Nenhuma / Atributo Puro</option>
-            {SKILL_DEFINITIONS.map((skill) => {
-              const lvl = skills[skill.id] ?? 0;
-              return (
-                <option key={skill.id} value={skill.id}>
-                  {skill.name} (+{lvl})
-                </option>
-              );
-            })}
-          </select>
-        </div>
-      </div>
-
-      {/* Cálculo dinâmico da parada + Botão Rolar */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-parchment-200 bg-parchment-100/80 px-3 py-2">
-        <div className="min-w-0 text-[11px] text-stone-600">
-          <span className="block truncate font-medium text-stone-800">
-            {selectedAttrDef.name} ({attrDice})
-            {selectedSkillDef ? ` + ${selectedSkillDef.name} (${skillDice})` : ''}
-          </span>
-          <span className="font-mono text-[10px] font-semibold text-argus-800">
-            Parada total: {totalBaseDice}d6
-          </span>
-        </div>
-
         <button
           type="button"
-          onClick={handleRollClick}
-          disabled={isRolling}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-argus-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800 active:scale-[0.98] disabled:opacity-60"
+          onClick={() => {
+            setFreeMode((prev) => !prev);
+            setResult(null);
+          }}
+          className={`rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition ${
+            freeMode
+              ? 'border-argus-800 bg-argus-900 text-brass-400'
+              : 'border-parchment-300 bg-white text-stone-600 hover:bg-parchment-100'
+          }`}
         >
-          <Dices className="h-3.5 w-3.5 text-brass-400" />
-          <span>{isRolling ? 'Rolando...' : 'Rolar'}</span>
+          Modo Livre
         </button>
       </div>
 
-      {/* Área de Dados Rolados */}
+      {freeMode ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-parchment-200 bg-parchment-100/80 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                Dados avulsos:
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFreeDiceCount((c) => Math.max(1, c - 1))}
+                  disabled={freeDiceCount <= 1}
+                  aria-label="Diminuir dados avulsos"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-100 disabled:opacity-40"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <span className="w-9 text-center font-mono text-xs font-bold text-stone-900">
+                  {freeDiceCount}d6
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFreeDiceCount((c) => Math.min(12, c + 1))}
+                  disabled={freeDiceCount >= 12}
+                  aria-label="Aumentar dados avulsos"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-100 disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRollClick}
+              disabled={isRolling}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-argus-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800 disabled:opacity-60"
+            >
+              <Dices className="h-3.5 w-3.5 text-brass-400" />
+              <span>{isRolling ? 'Rolando...' : 'Rolar'}</span>
+            </button>
+          </div>
+        </div>
+      ) : !rollRequest ? (
+        <div className="rounded-xl border border-dashed border-parchment-300 bg-parchment-100/60 px-3 py-4 text-center">
+          <p className="text-xs font-medium text-stone-700">
+            Clique em um <strong>Atributo</strong>, <strong>Perícia</strong>,{' '}
+            <strong>Atacar</strong>, <strong>Absorver</strong> ou{' '}
+            <strong>Invocar</strong> para montar a parada.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <div className="rounded-xl border border-parchment-200 bg-parchment-100/80 px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-semibold text-stone-900">
+                {rollRequest.label}
+              </span>
+              {rollRequest.isDomInvocation ? (
+                <span className="shrink-0 rounded-md bg-brass-500 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                  Rolagem de Dom
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[11px] font-bold text-parchment-50">
+                  {totalPool}d6
+                </span>
+              )}
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] text-stone-600">
+                Base: <strong>{baseCount}d6</strong> + Equip:{' '}
+                <strong>{equipCount}d6</strong> + Mod:{' '}
+                <strong
+                  className={
+                    modifier > 0
+                      ? 'text-emerald-700'
+                      : modifier < 0
+                      ? 'text-red-700'
+                      : 'text-stone-700'
+                  }
+                >
+                  {modifier > 0 ? `+${modifier}` : modifier}
+                </strong>{' '}
+                = <strong className="text-argus-900">{totalPool}d6</strong>
+              </span>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setModifier((m) => Math.max(-3, m - 1))}
+                  disabled={modifier <= -3}
+                  aria-label="Reduzir modificador"
+                  className="flex h-5 w-5 items-center justify-center rounded border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-200 disabled:opacity-35"
+                >
+                  <Minus className="h-2.5 w-2.5" />
+                </button>
+                <span className="w-7 text-center font-mono text-[10px] font-bold text-stone-800">
+                  {modifier > 0 ? `+${modifier}` : modifier}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setModifier((m) => Math.min(3, m + 1))}
+                  disabled={modifier >= 3}
+                  aria-label="Aumentar modificador"
+                  className="flex h-5 w-5 items-center justify-center rounded border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-200 disabled:opacity-35"
+                >
+                  <Plus className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRollClick}
+            disabled={isRolling}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-argus-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800 active:scale-[0.99] disabled:opacity-60"
+          >
+            <Dices className="h-3.5 w-3.5 text-brass-400" />
+            <span>
+              {isRolling ? 'Rolando...' : `Rolar (${totalPool}d6)`}
+            </span>
+          </button>
+        </div>
+      )}
+
       {result && (
-        <div className="mt-3 space-y-2.5 border-t border-parchment-200 pt-3">
-          {/* Placar compacto de sucessos / azares */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-2">
-            <div className="flex items-baseline gap-2">
+        <div className="mt-2.5 space-y-2 border-t border-parchment-200 pt-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-1.5">
+            <div className="flex items-baseline gap-1.5">
               <span className="font-mono text-[10px] uppercase tracking-wider text-stone-400">
                 Sucessos (6):
               </span>
               <span
-                className={`font-mono text-lg font-bold ${
+                className={`font-mono text-base font-bold ${
                   totalSuccesses > 0 ? 'text-argus-800' : 'text-stone-500'
                 }`}
               >
@@ -376,19 +386,24 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
 
             {!isRolling && (
               <div>
-                {result.pushed && result.pushAddedStress ? (
+                {result.isDomInvocation && onesCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-800">
+                    <AlertTriangle className="h-3 w-3" />
+                    Azar no Dom (−1 Sanidade)
+                  </span>
+                ) : result.pushed && result.pushAddedStress ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-800">
                     <AlertOctagon className="h-3 w-3" />
-                    {baseOnes}× "1" (+1 Estresse)
+                    {onesCount}× "1" (+1 Estresse)
                   </span>
                 ) : totalSuccesses > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
                     <Trophy className="h-3 w-3" />
                     Sucesso
                   </span>
-                ) : baseOnes > 0 ? (
+                ) : onesCount > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-700">
-                    {baseOnes}× Azar (1)
+                    {onesCount}× Azar (1)
                   </span>
                 ) : (
                   <span className="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-stone-600">
@@ -399,17 +414,26 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
             )}
           </div>
 
-          {/* Faces dos Dados */}
           <div className="flex flex-wrap gap-1.5">
-            {result.baseDice.map((die, idx) => (
+            {result.dice.map((die, idx) => (
               <DieFace
-                key={`base-${idx}`}
+                key={`die-${idx}`}
                 value={die}
                 isRolling={isRolling}
                 pushed={result.pushed}
               />
             ))}
           </div>
+
+          {result.domHazardLostSanity && !isRolling && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-100 px-2.5 py-1.5 text-[11px] font-semibold text-red-900">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-700" />
+              <span>
+                Azar na Rolagem de Dom (resultado 1): perda direta de{' '}
+                <strong>−1 Sanidade</strong>!
+              </span>
+            </div>
+          )}
 
           {result.pushed && !isRolling && (
             <p className="font-mono text-[10px] text-stone-500">
@@ -419,32 +443,30 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
             </p>
           )}
 
-          {result.gainedWillpower && !isRolling && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-brass-500/35 bg-brass-100/70 px-2.5 py-1.5 text-[11px] font-medium text-stone-800">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-brass-600" />
-              <span>
-                Portador de Dom: <strong>+1 PVo</strong> ao forçar!
-              </span>
-            </div>
-          )}
-
-          {/* Forçar Rolagem & Orgulho */}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handlePush}
-              disabled={isRolling || result.pushed}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-argus-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-argus-800 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Flame className="h-3.5 w-3.5 text-brass-400" />
-              <span>
-                {result.pushed
-                  ? 'Rolagem Forçada'
-                  : hasGift
-                  ? 'Forçar Rolagem (+1 PVo)'
-                  : 'Forçar Rolagem'}
-              </span>
-            </button>
+          <div className="flex flex-wrap gap-1.5">
+            {result.allowPush ? (
+              <button
+                type="button"
+                onClick={handlePush}
+                disabled={isRolling || result.pushed}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-argus-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-argus-800 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Flame className="h-3.5 w-3.5 text-brass-400" />
+                <span>
+                  {result.pushed ? 'Rolagem Forçada' : 'Forçar Rolagem'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex-1 cursor-not-allowed rounded-xl border border-parchment-200 bg-parchment-100 px-3 py-1.5 text-center font-mono text-[10px] text-stone-500 opacity-75"
+              >
+                {result.isDomInvocation
+                  ? 'Rolagem de Dom — Forçar Rolagem desabilitado'
+                  : 'Rolagem de proteção — Forçar desabilitado'}
+              </button>
+            )}
 
             {pride.trim() &&
               !prideUsedInSession &&
@@ -454,7 +476,7 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                   type="button"
                   onClick={handleApplyPride}
                   title={`Orgulho: ${pride}`}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-brass-500/45 bg-brass-100 px-2.5 py-2 text-xs font-semibold text-brass-600 transition hover:bg-brass-400/25"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-brass-500/45 bg-brass-100 px-2.5 py-1.5 text-xs font-semibold text-brass-600 transition hover:bg-brass-400/25"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>+1 Orgulho</span>

@@ -16,6 +16,16 @@ export const NAV_ITEMS: {
     subtitle: 'Distribuição (14 pts), escala e Atributo-Chave',
   },
   {
+    id: 'especialidades',
+    label: 'Especialidades e Dons',
+    subtitle: 'Talentos, disciplinas místicas e invocação paranormal',
+  },
+  {
+    id: 'equipamento',
+    label: 'Equipamento',
+    subtitle: 'Loja de suprimentos, carga máxima e inventário do agente',
+  },
+  {
     id: 'identidade',
     label: 'Identidade',
     subtitle: 'Dossiê 1930, vínculo, traços e conexões',

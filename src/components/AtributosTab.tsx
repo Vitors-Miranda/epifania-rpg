@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpenCheck, Compass, Scale, Star } from 'lucide-react';
+import { Compass, Scale, Star } from 'lucide-react';
 import {
   ATTRIBUTE_DEFINITIONS,
   ATTRIBUTE_SCALE_TIERS,
@@ -7,7 +7,6 @@ import {
   type AttributeKey,
 } from '../config/campaignConfig';
 import type { AttributesMap, DerivedMaximums } from '../types/character';
-import { getAttributeScaleTier } from '../utils/yzeCalculations';
 import { PrimaryAttributesBlock } from './PrimaryAttributesBlock';
 
 interface AtributosTabProps {

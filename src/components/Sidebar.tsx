@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Backpack,
   FileText,
   IdCard,
   Shield,
@@ -16,11 +17,15 @@ interface SidebarProps {
   onSelectTab: (tab: NavTabId) => void;
   usedPoints: number;
   totalPoints: number;
+  talentsCount: number;
+  equipmentCount: number;
 }
 
 const TAB_ICONS: Record<NavTabId, React.ComponentType<{ className?: string }>> = {
   ficha: FileText,
   atributos: Shield,
+  especialidades: Sparkles,
+  equipamento: Backpack,
   identidade: IdCard,
 };
 
@@ -37,6 +42,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   usedPoints,
   totalPoints,
+  talentsCount,
+  equipmentCount,
 }) => {
   const remainingPoints = Math.max(0, totalPoints - usedPoints);
   const progressPercent = Math.min(100, Math.round((usedPoints / totalPoints) * 100));
@@ -98,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <p className="mb-2 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-400">
             Navegação Principal
           </p>
-          <nav className="grid grid-cols-3 gap-1.5 lg:grid-cols-1">
+          <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1">
             {NAV_ITEMS.map((item) => {
               const Icon = TAB_ICONS[item.id];
               const isActive = activeTab === item.id;
@@ -132,6 +139,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }`}
                     >
                       {usedPoints}/{totalPoints}
+                    </span>
+                  )}
+                  {item.id === 'especialidades' && talentsCount > 0 && (
+                    <span
+                      className={`hidden rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold lg:inline-block ${
+                        isActive
+                          ? 'bg-argus-800 text-brass-400'
+                          : 'bg-brass-100 text-brass-600'
+                      }`}
+                    >
+                      {talentsCount}
+                    </span>
+                  )}
+                  {item.id === 'equipamento' && equipmentCount > 0 && (
+                    <span
+                      className={`hidden rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold lg:inline-block ${
+                        isActive
+                          ? 'bg-argus-800 text-brass-400'
+                          : 'bg-parchment-200 text-stone-700'
+                      }`}
+                    >
+                      {equipmentCount}
                     </span>
                   )}
                   {item.id === 'identidade' && identity.hasGift && (

@@ -39,7 +39,6 @@ export interface CampaignConfig {
   STRESS_PUSH_MODE: StressPushMode;
   MAX_STRESS_DEFAULT: number;
   MAX_SANITY_DEFAULT: number;
-  MAX_WILLPOWER_DEFAULT: number;
 }
 
 /**
@@ -57,7 +56,6 @@ export const campaignConfig: CampaignConfig = {
   STRESS_PUSH_MODE: 'stress_dice',
   MAX_STRESS_DEFAULT: 6,
   MAX_SANITY_DEFAULT: 10,
-  MAX_WILLPOWER_DEFAULT: 10,
 };
 
 export const STRESS_PUSH_MODE_LABELS: Record<
@@ -148,9 +146,9 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     name: 'Presença',
     englishRef: 'Empathy / Presence',
     description: 'Influência, leitura de intenções, firmeza emocional e cuidados.',
-    derivedFocus: 'Estresse Máx. & Controle',
+    derivedFocus: 'Resistência Mental & Controle',
     mechanicalSummary:
-      'Modula o teto de Estresse Máximo (Base 6 ± PRE) e a Resistência Mental. Essencial em interrogatórios, diplomacia, primeiros socorros e contenção emocional.',
+      'Compõe a Resistência Mental e sustenta testes de influência, diplomacia, primeiros socorros e firmeza emocional diante de incidentes.',
     governedExamples: ['Persuasão', 'Intuição / Manipulação', 'Primeiros Socorros'],
   },
 ];

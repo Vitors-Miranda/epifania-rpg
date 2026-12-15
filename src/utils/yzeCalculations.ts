@@ -6,15 +6,82 @@ import {
   type AttributeScaleTier,
 } from '../config/campaignConfig';
 import type {
+  AcquiredTalent,
   AttributesMap,
   CharacterSheetState,
   CurrentSessionState,
   DerivedMaximums,
+  EquipmentItem,
   HealthStatus,
+  InventoryEntry,
   RelationshipEntry,
   SanityStatus,
   StressStatus,
 } from '../types/character';
+
+const SHORT_TALENT_SUMMARIES: Record<string, string> = {
+  'esp-guarda-costas': 'Intercepta ataque aliado',
+  'esp-compaixao': 'Força Presença 2×',
+  'esp-reflexos-rapidos': '2 cartas de iniciativa',
+  'esp-cirurgiao-campo': '+1 Medicina em crítico',
+  'esp-peso-pena': 'Bloqueia com Agilidade',
+  'esp-sexto-sentido': 'Observação com Presença',
+  'esp-calejado': '+1 Determinação máx.',
+  'esp-golpe-pesado': '+1 Corpo a Corpo',
+  'esp-curandeiro': 'Metade tempo crítico',
+  'esp-inquisitivo': 'Força Intelecto 2×',
+  'esp-assassino': 'Rola 2× crítico inimigo',
+  'esp-sortudo': 'Rerrola crítico sofrido',
+  'esp-ameacador': 'Intimida com Força',
+  'esp-impiedoso': 'Misericórdia sem Presença',
+  'esp-musico': '+1 Persuasão musical',
+  'esp-mula-carga': '+2 limite de carga',
+  'esp-saque-rapido': 'Saca sem ação',
+  'esp-imprudente': 'Força Agilidade 2×',
+  'esp-segundo-folego': 'Recupera ao quebrar',
+  'esp-atirador-elite': '+1 Pontaria tiro único',
+  'esp-resistente': '+1 Saúde máx.',
+  'esp-garra-verdadeira': 'Força Força 2×',
+  'esp-especialista-armas': '+1 em arma específica',
+};
+
+export function getShortTalentSummary(talent: AcquiredTalent): string {
+  if (talent.catalogId && SHORT_TALENT_SUMMARIES[talent.catalogId]) {
+    return SHORT_TALENT_SUMMARIES[talent.catalogId];
+  }
+  const words = talent.description.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 5) return words.join(' ');
+  return `${words.slice(0, 4).join(' ')}…`;
+}
+
+export function parseEquipmentBonus(bonusStr?: string): number {
+  if (!bonusStr) return 0;
+  const match = bonusStr.match(/[+-]?\d+/);
+  return match ? Math.max(0, Number(match[0])) : 0;
+}
+
+export function parseArmorRating(armorStr?: string): number {
+  if (!armorStr) return 1;
+  const match = armorStr.match(/\d+/);
+  return match ? Math.max(0, Number(match[0])) : 1;
+}
+
+export function isWeaponMelee(item: EquipmentItem): boolean {
+  const range = (item.stats.range ?? '').toLowerCase();
+  const name = item.name.toLowerCase();
+  if (
+    name.includes('revólver') ||
+    name.includes('revolver') ||
+    name.includes('pistola') ||
+    name.includes('escopeta') ||
+    name.includes('rifle') ||
+    name.includes('submetralhadora') ||
+    name.includes('granada')
+  ) {
+    return false;
+  }
+  return range.includes('engajado');
+}
 
 export const STORAGE_KEY = 'argus_yze_character_sheet_v1';
 
@@ -55,17 +122,11 @@ export function calculateDerivedMaximums(
   // Vida Máxima: base física Math.ceil((FOR + AGI) / 2) + 1
   const maxHealth = Math.max(1, Math.ceil((FOR + AGI) / 2) + 1);
 
-  // Estresse Máximo: base da campanha (6) modulada por Presença (-1 em PRE 2, +1 em PRE 4-5)
-  const presenceStressShift = PRE >= 4 ? 1 : PRE <= 2 ? -1 : 0;
-  const maxStress = Math.max(
-    3,
-    campaignConfig.MAX_STRESS_DEFAULT + presenceStressShift
-  );
+  // Estresse Máximo fixo em 6 (escala 0 a 6)
+  const maxStress = campaignConfig.MAX_STRESS_DEFAULT;
 
   // Sanidade / Lucidez Máxima: base da campanha (10) modulada por Intelecto (INT - 4)
   const maxSanity = Math.max(4, campaignConfig.MAX_SANITY_DEFAULT + (INT - 4));
-
-  const maxWillpower = campaignConfig.MAX_WILLPOWER_DEFAULT;
 
   const highestAttr = Math.max(FOR, AGI, INT, PRE);
   const baseDicePoolReference = Math.min(
@@ -80,7 +141,6 @@ export function calculateDerivedMaximums(
     maxHealth,
     maxStress,
     maxSanity,
-    maxWillpower,
     baseDicePoolReference,
     physicalResistance,
     mentalResistance,
@@ -95,7 +155,6 @@ export function clampCurrentState(
     health: Math.min(Math.max(0, current.health), derived.maxHealth),
     stress: Math.min(Math.max(0, current.stress), derived.maxStress),
     sanity: Math.min(Math.max(0, current.sanity), derived.maxSanity),
-    willpower: Math.min(Math.max(0, current.willpower), derived.maxWillpower),
   };
 }
 
@@ -134,11 +193,34 @@ export function createInitialSheetState(): CharacterSheetState {
     attributes: { ...DEFAULT_ATTRIBUTES },
     keyAttribute: 'INT',
     skills: { ...DEFAULT_SKILLS },
+    talents: [
+      {
+        instanceId: 'init-inquisitivo',
+        catalogId: 'esp-inquisitivo',
+        name: 'Inquisitivo',
+        category: 'especialidade',
+        minCost: 0,
+        maxCost: 0,
+        selectedPotency: 0,
+        description:
+          'Você pode forçar qualquer rolagem baseada em Intelecto duas vezes, em vez de apenas uma.',
+      },
+    ],
+    customEquipment: [],
+    inventory: [
+      { itemId: 'eq-revolver-38', quantity: 1 },
+      { itemId: 'eq-sobretudo-couro', quantity: 1 },
+      { itemId: 'eq-racao-viagem', quantity: 1 },
+    ],
+    armorRatings: {
+      'eq-sobretudo-couro': 2,
+    },
+    moneyBalance: 760,
+    moneySpent: 240,
     current: {
       health: derived.maxHealth,
       stress: 0,
       sanity: derived.maxSanity,
-      willpower: 2,
     },
     lastSavedAt: new Date().toISOString(),
   };
@@ -155,9 +237,9 @@ export function getHealthStatus(current: number, max: number): HealthStatus {
   return 'Saudável';
 }
 
-export function getStressStatus(current: number, max: number): StressStatus {
-  if (current >= max) return 'No Limite / Colapso';
-  if (current >= Math.ceil(max / 2)) return 'Sob Tensão';
+export function getStressStatus(current: number): StressStatus {
+  if (current >= 6) return 'No Limite';
+  if (current >= 4) return 'Tenso';
   return 'Estável';
 }
 
@@ -253,10 +335,6 @@ export function loadSheetFromStorage(): CharacterSheetState {
         typeof parsedCurrent.sanity === 'number'
           ? parsedCurrent.sanity
           : derived.maxSanity,
-      willpower:
-        typeof parsedCurrent.willpower === 'number'
-          ? parsedCurrent.willpower
-          : fallback.current.willpower,
     };
 
     const parsedIdentity = (parsed.identity ?? {}) as Record<string, unknown>;
@@ -312,6 +390,169 @@ export function loadSheetFromStorage(): CharacterSheetState {
             bond: typeof item.bond === 'string' ? item.bond : '',
           }))
       : fallback.identity.relationships;
+
+    const talents: AcquiredTalent[] = Array.isArray(parsed.talents)
+      ? parsed.talents
+          .filter(
+            (item): item is Record<string, unknown> =>
+              typeof item === 'object' && item !== null
+          )
+          .map((item, idx) => {
+            const category = item.category === 'dom' ? 'dom' : 'especialidade';
+            const minCost =
+              typeof item.minCost === 'number'
+                ? Math.min(3, Math.max(category === 'dom' ? 1 : 0, item.minCost))
+                : category === 'dom'
+                ? 1
+                : 0;
+            const maxCost =
+              typeof item.maxCost === 'number'
+                ? Math.min(3, Math.max(minCost, item.maxCost))
+                : category === 'dom'
+                ? 3
+                : 0;
+            const selectedPotency =
+              typeof item.selectedPotency === 'number'
+                ? Math.min(maxCost, Math.max(minCost, item.selectedPotency))
+                : minCost;
+
+            return {
+              instanceId:
+                typeof item.instanceId === 'string'
+                  ? item.instanceId
+                  : `talent-migrated-${idx}`,
+              catalogId:
+                typeof item.catalogId === 'string' ? item.catalogId : undefined,
+              name:
+                typeof item.name === 'string' && item.name.trim()
+                  ? item.name
+                  : 'Talento',
+              category,
+              discipline:
+                typeof item.discipline === 'string'
+                  ? item.discipline
+                  : undefined,
+              costLabel:
+                typeof item.costLabel === 'string'
+                  ? item.costLabel.replace(/PVo/g, 'Estresse')
+                  : undefined,
+              minCost,
+              maxCost,
+              selectedPotency,
+              description:
+                typeof item.description === 'string'
+                  ? item.description.replace(/PVo/g, 'Estresse')
+                  : '',
+              isCustom: Boolean(item.isCustom),
+            };
+          })
+      : fallback.talents;
+
+    const customEquipment: EquipmentItem[] = Array.isArray(
+      parsed.customEquipment
+    )
+      ? parsed.customEquipment
+          .filter(
+            (item): item is Record<string, unknown> =>
+              typeof item === 'object' && item !== null
+          )
+          .map((item, idx) => {
+            const cat =
+              item.category === 'Armas' ||
+              item.category === 'Armaduras' ||
+              item.category === 'Investigação e Sobrevivência'
+                ? item.category
+                : 'Investigação e Sobrevivência';
+            const statsObj = (
+              typeof item.stats === 'object' && item.stats !== null
+                ? item.stats
+                : {}
+            ) as Record<string, unknown>;
+            return {
+              id:
+                typeof item.id === 'string'
+                  ? item.id
+                  : `custom-eq-${idx}`,
+              name:
+                typeof item.name === 'string' && item.name.trim()
+                  ? item.name
+                  : 'Item Personalizado',
+              category: cat,
+              price:
+                typeof item.price === 'number' && !Number.isNaN(item.price)
+                  ? Math.max(0, item.price)
+                  : 0,
+              weight:
+                typeof item.weight === 'number' && !Number.isNaN(item.weight)
+                  ? Math.max(0, item.weight)
+                  : 0.5,
+              description:
+                typeof item.description === 'string' ? item.description : '',
+              summary:
+                typeof item.summary === 'string' ? item.summary : cat,
+              stats: {
+                bonus:
+                  typeof statsObj.bonus === 'string'
+                    ? statsObj.bonus
+                    : undefined,
+                damage:
+                  typeof statsObj.damage === 'string'
+                    ? statsObj.damage
+                    : undefined,
+                range:
+                  typeof statsObj.range === 'string'
+                    ? statsObj.range
+                    : undefined,
+                armor:
+                  typeof statsObj.armor === 'string'
+                    ? statsObj.armor
+                    : undefined,
+              },
+              imageUrl:
+                typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
+              isCustom: true,
+            };
+          })
+      : fallback.customEquipment;
+
+    const inventory: InventoryEntry[] = Array.isArray(parsed.inventory)
+      ? parsed.inventory
+          .filter(
+            (entry): entry is Record<string, unknown> =>
+              typeof entry === 'object' && entry !== null
+          )
+          .map((entry) => ({
+            itemId: typeof entry.itemId === 'string' ? entry.itemId : '',
+            quantity:
+              typeof entry.quantity === 'number' && entry.quantity > 0
+                ? Math.round(entry.quantity)
+                : 1,
+          }))
+          .filter((entry) => Boolean(entry.itemId))
+      : fallback.inventory;
+
+    const rawArmorRatings = (
+      typeof parsed.armorRatings === 'object' && parsed.armorRatings !== null
+        ? parsed.armorRatings
+        : {}
+    ) as Record<string, unknown>;
+    const armorRatings: Record<string, number> = { ...fallback.armorRatings };
+    for (const [k, v] of Object.entries(rawArmorRatings)) {
+      if (typeof v === 'number' && !Number.isNaN(v)) {
+        armorRatings[k] = Math.max(0, Math.min(10, Math.round(v)));
+      }
+    }
+
+    const moneyBalance =
+      typeof parsed.moneyBalance === 'number' &&
+      !Number.isNaN(parsed.moneyBalance)
+        ? Math.max(0, parsed.moneyBalance)
+        : fallback.moneyBalance;
+
+    const moneySpent =
+      typeof parsed.moneySpent === 'number' && !Number.isNaN(parsed.moneySpent)
+        ? Math.max(0, parsed.moneySpent)
+        : fallback.moneySpent;
 
     return {
       identity: {
@@ -369,6 +610,12 @@ export function loadSheetFromStorage(): CharacterSheetState {
       attributes,
       keyAttribute: validKeyAttr,
       skills,
+      talents,
+      customEquipment,
+      inventory,
+      armorRatings,
+      moneyBalance,
+      moneySpent,
       current: clampCurrentState(rawCurrent, derived),
       lastSavedAt:
         typeof parsed.lastSavedAt === 'string'

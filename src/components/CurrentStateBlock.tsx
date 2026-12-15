@@ -5,7 +5,6 @@ import {
   Flame,
   HeartPulse,
   RotateCcw,
-  Sparkles,
 } from 'lucide-react';
 import type { CurrentSessionState, DerivedMaximums } from '../types/character';
 import {
@@ -18,7 +17,6 @@ import {
 interface CurrentStateBlockProps {
   current: CurrentSessionState;
   derived: DerivedMaximums;
-  hasGift: boolean;
   onChangeCurrent: (
     field: keyof CurrentSessionState,
     delta: number
@@ -29,36 +27,32 @@ interface CurrentStateBlockProps {
 export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
   current,
   derived,
-  hasGift,
   onChangeCurrent,
   onResetCurrent,
 }) => {
   const healthStatus = getHealthStatus(current.health, derived.maxHealth);
-  const stressStatus = getStressStatus(current.stress, derived.maxStress);
+  const stressStatus = getStressStatus(current.stress);
   const sanityStatus = getSanityStatus(current.sanity, derived.maxSanity);
   const anomaly = getAnomalyExposure(current.sanity, derived.maxSanity);
 
   const healthPct = Math.round((current.health / derived.maxHealth) * 100);
   const stressPct = Math.round((current.stress / derived.maxStress) * 100);
   const sanityPct = Math.round((current.sanity / derived.maxSanity) * 100);
-  const willpowerPct = Math.round(
-    (current.willpower / derived.maxWillpower) * 100
-  );
 
   const isHealthCritical = current.health <= 0;
-  const isStressAtLimit = current.stress >= derived.maxStress;
+  const isStressTense = current.stress >= 4 && current.stress < 6;
+  const isStressAtLimit = current.stress >= 6;
   const isSanityCritical = sanityStatus === 'À Beira do Colapso';
 
   return (
     <section
       aria-labelledby="heading-current-state"
-      className="rounded-2xl border border-parchment-300 bg-parchment-50 p-4 shadow-sm"
+      className="rounded-2xl border border-parchment-300 bg-parchment-50 p-3 shadow-sm"
     >
-      {/* Cabeçalho compacto sem tag amarela */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-parchment-200 pb-2.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-parchment-200 pb-2">
         <h2
           id="heading-current-state"
-          className="font-editorial text-lg font-semibold text-stone-900"
+          className="font-editorial text-base font-semibold text-stone-900"
         >
           Estado Atual / Em Jogo
         </h2>
@@ -66,20 +60,16 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
         <button
           type="button"
           onClick={onResetCurrent}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-parchment-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 shadow-sm transition hover:bg-parchment-100 hover:text-stone-900"
+          className="inline-flex items-center gap-1 rounded-lg border border-parchment-300 bg-white px-2 py-1 text-[10px] font-medium text-stone-700 shadow-sm transition hover:bg-parchment-100 hover:text-stone-900"
         >
-          <RotateCcw className="h-3 w-3 text-argus-700" />
-          <span>Resetar Estado Atual</span>
+          <RotateCcw className="h-2.5 w-2.5 text-argus-700" />
+          <span>Resetar</span>
         </button>
       </div>
 
-      {/* Cards compactos: Vida, Estresse, Sanidade (+ PVo se Portador de Dom ativo) */}
-      <div
-        className={`grid grid-cols-1 gap-3 ${
-          hasGift ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3'
-        }`}
-      >
-        {/* Vida Atual / Máx */}
+      {/* Grid exato com 3 cards: Vida Atual, Estresse (0/6) e Sanidade */}
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        {/* Card 1: Vida Atual */}
         <div
           className={`flex flex-col justify-between rounded-xl border p-3 transition ${
             isHealthCritical
@@ -163,11 +153,13 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
           </div>
         </div>
 
-        {/* Estresse Atual / Máx */}
+        {/* Card 2: Estresse (0 / 6) com Regra de Sobrecarga */}
         <div
           className={`flex flex-col justify-between rounded-xl border p-3 transition ${
             isStressAtLimit
-              ? 'border-red-300 bg-red-50/75'
+              ? 'border-[#E5C16C] bg-red-50/80 ring-1 ring-red-400/50'
+              : isStressTense
+              ? 'border-amber-300 bg-amber-50/60'
               : 'border-parchment-300 bg-white/85'
           }`}
         >
@@ -176,7 +168,11 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-700">
                 <Flame
                   className={`h-3.5 w-3.5 ${
-                    isStressAtLimit ? 'text-red-600' : 'text-brass-600'
+                    isStressAtLimit
+                      ? 'text-red-600'
+                      : isStressTense
+                      ? 'text-amber-600'
+                      : 'text-brass-600'
                   }`}
                 />
                 Estresse
@@ -185,9 +181,9 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
                 className={`rounded-full px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
                   stressStatus === 'Estável'
                     ? 'bg-stone-100 text-stone-700'
-                    : stressStatus === 'Sob Tensão'
+                    : stressStatus === 'Tenso'
                     ? 'bg-amber-100 text-amber-800'
-                    : 'bg-red-100 text-red-800'
+                    : 'bg-red-600 text-[#E5C16C]'
                 }`}
               >
                 {stressStatus}
@@ -211,18 +207,25 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
                 className={`h-full rounded-full transition-all duration-300 ${
                   stressStatus === 'Estável'
                     ? 'bg-stone-500'
-                    : stressStatus === 'Sob Tensão'
-                    ? 'bg-brass-500'
+                    : stressStatus === 'Tenso'
+                    ? 'bg-amber-500'
                     : 'bg-red-600'
                 }`}
                 style={{ width: `${stressPct}%` }}
               />
             </div>
 
+            {isStressTense && (
+              <p className="mt-1.5 flex items-center gap-1 rounded bg-amber-100/90 px-2 py-1 text-[10px] font-medium text-amber-900">
+                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" />
+                Próximo ao limite mental
+              </p>
+            )}
+
             {isStressAtLimit && (
-              <p className="mt-1.5 flex items-center gap-1 rounded bg-red-100/90 px-2 py-1 text-[10px] font-medium text-red-800">
-                <AlertTriangle className="h-3 w-3 shrink-0" />
-                Limite atingido
+              <p className="mt-1.5 flex items-center gap-1 rounded border border-[#E5C16C]/70 bg-red-100 px-2 py-1 text-[10px] font-semibold text-red-900">
+                <AlertTriangle className="h-3 w-3 shrink-0 text-red-700" />
+                Sobrecarga: novos Dons drenam Sanidade
               </p>
             )}
           </div>
@@ -247,7 +250,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
           </div>
         </div>
 
-        {/* Sanidade Atual / Máx */}
+        {/* Card 3: Sanidade */}
         <div
           className={`flex flex-col justify-between rounded-xl border p-3 transition ${
             isSanityCritical
@@ -338,61 +341,6 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
             </button>
           </div>
         </div>
-
-        {/* PVo (Condicional quando Portador de Dom ativo) */}
-        {hasGift && (
-          <div className="flex flex-col justify-between rounded-xl border border-brass-500/45 bg-brass-100/40 p-3 transition">
-            <div>
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-800">
-                  <Sparkles className="h-3.5 w-3.5 text-brass-600" />
-                  Vontade (PVo)
-                </span>
-                <span className="rounded-full bg-brass-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-brass-600">
-                  Dom Ativo
-                </span>
-              </div>
-
-              <div className="mt-1.5 flex items-baseline justify-between">
-                <span className="font-mono text-xl font-bold tabular-nums text-stone-900">
-                  {current.willpower}{' '}
-                  <span className="text-xs font-medium text-stone-400">
-                    / {derived.maxWillpower}
-                  </span>
-                </span>
-                <span className="font-mono text-[10px] text-brass-600">
-                  +1 ao forçar
-                </span>
-              </div>
-
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-parchment-200">
-                <div
-                  className="h-full rounded-full bg-brass-500 transition-all duration-300"
-                  style={{ width: `${willpowerPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="mt-2.5 flex items-center gap-1.5 border-t border-brass-400/25 pt-2">
-              <button
-                type="button"
-                onClick={() => onChangeCurrent('willpower', -1)}
-                disabled={current.willpower <= 0}
-                className="flex-1 rounded-lg border border-parchment-300 bg-white py-1 font-mono text-xs font-semibold text-stone-700 transition hover:bg-parchment-100 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                -1
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeCurrent('willpower', 1)}
-                disabled={current.willpower >= derived.maxWillpower}
-                className="flex-1 rounded-lg border border-brass-500/40 bg-brass-100 py-1 font-mono text-xs font-semibold text-brass-600 transition hover:bg-brass-400/25 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                +1
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </section>
   );
