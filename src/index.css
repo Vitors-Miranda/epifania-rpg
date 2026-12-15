@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #f5f2ea;
+    color: #1c1917;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: 'Newsreader', Georgia, serif;
+  }
+}
+
+@keyframes die-tumble {
+  0% {
+    transform: rotate(-8deg) scale(0.92);
+  }
+  50% {
+    transform: rotate(8deg) scale(1.06) translateY(-2px);
+  }
+  100% {
+    transform: rotate(-4deg) scale(0.96);
+  }
+}
+
+.animate-die-tumble {
+  animation: die-tumble 160ms ease-in-out infinite alternate;
+}
+
+/* Custom subtle scrollbars for editorial feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d6cfc0;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b8ae99;
+}

@@ -1,0 +1,23 @@
+import type { NavTabId } from '../types/character';
+
+export const NAV_ITEMS: {
+  id: NavTabId;
+  label: string;
+  subtitle: string;
+}[] = [
+  {
+    id: 'ficha',
+    label: 'Ficha',
+    subtitle: 'Sessão de jogo, estado atual e rolador YZE',
+  },
+  {
+    id: 'atributos',
+    label: 'Atributos',
+    subtitle: 'Distribuição (14 pts), escala e Atributo-Chave',
+  },
+  {
+    id: 'identidade',
+    label: 'Identidade',
+    subtitle: 'Dossiê 1930, vínculo, traços e conexões',
+  },
+];

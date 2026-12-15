@@ -1,0 +1,194 @@
+import React from 'react';
+import { Minus, Plus, RotateCcw, Sparkles, Star } from 'lucide-react';
+import {
+  ATTRIBUTE_DEFINITIONS,
+  campaignConfig,
+  type AttributeKey,
+} from '../config/campaignConfig';
+import type { AttributesMap, DerivedMaximums } from '../types/character';
+import { getAttributeScaleTier } from '../utils/yzeCalculations';
+import { AttributeRadar } from './AttributeRadar';
+
+interface PrimaryAttributesBlockProps {
+  attributes: AttributesMap;
+  keyAttribute: AttributeKey;
+  derived: DerivedMaximums;
+  usedPoints: number;
+  totalPoints: number;
+  onChangeAttribute: (key: AttributeKey, delta: number) => void;
+  onResetAttributes: () => void;
+}
+
+const VERTEX_PLACEMENT: Record<AttributeKey, string> = {
+  FOR: 'md:col-start-2 md:row-start-1',
+  AGI: 'md:col-start-1 md:row-start-2',
+  INT: 'md:col-start-3 md:row-start-2',
+  PRE: 'md:col-start-2 md:row-start-3',
+};
+
+export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
+  attributes,
+  keyAttribute,
+  derived,
+  usedPoints,
+  totalPoints,
+  onChangeAttribute,
+  onResetAttributes,
+}) => {
+  const remainingPoints = totalPoints - usedPoints;
+
+  return (
+    <section
+      aria-labelledby="heading-base-attributes"
+      className="rounded-2xl border border-parchment-300 bg-parchment-50 p-5 shadow-sm sm:p-7"
+    >
+      {/* Cabeçalho Clean */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2
+            id="heading-base-attributes"
+            className="font-editorial text-2xl font-medium tracking-tight text-stone-900"
+          >
+            Atributos principais
+          </h2>
+          <p className="mt-1 text-xs text-stone-500">
+            Orçamento de criação de{' '}
+            <strong className="font-mono text-stone-700">{totalPoints} pontos</strong>{' '}
+            ({campaignConfig.MIN_BASE_ATTRIBUTE} a {campaignConfig.MAX_BASE_ATTRIBUTE}{' '}
+            por atributo).
+          </p>
+        </div>
+
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-parchment-300 bg-parchment-100 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-600">
+          <Sparkles className="h-3 w-3 text-brass-600" />
+          04 EIXOS • {usedPoints}/{totalPoints} PTS
+        </span>
+      </div>
+
+      {/* Layout em Vértices ao redor do Gráfico */}
+      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2 md:grid-cols-3 md:gap-2">
+        <div className="py-2 sm:col-span-2 md:col-span-1 md:col-start-2 md:row-start-2">
+          <AttributeRadar attributes={attributes} usedPoints={usedPoints} />
+        </div>
+
+        {ATTRIBUTE_DEFINITIONS.map((def) => {
+          const value = attributes[def.key];
+          const tier = getAttributeScaleTier(value);
+          const isKey = keyAttribute === def.key;
+          const canDecrease = value > campaignConfig.MIN_BASE_ATTRIBUTE;
+          const canIncrease =
+            value < campaignConfig.MAX_BASE_ATTRIBUTE && remainingPoints > 0;
+
+          return (
+            <div
+              key={def.key}
+              title={def.description}
+              className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)] transition ${
+                isKey
+                  ? 'border-brass-500/60 bg-brass-100/35'
+                  : 'border-parchment-300 bg-parchment-50 hover:border-parchment-400'
+              } ${VERTEX_PLACEMENT[def.key]}`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">
+                    {def.key}
+                  </span>
+                  {isKey && (
+                    <Star
+                      className="h-3 w-3 fill-brass-500 text-brass-600"
+                      aria-label="Atributo-Chave"
+                    />
+                  )}
+                </div>
+                <span className="block truncate text-sm font-semibold text-stone-800">
+                  {def.name}
+                </span>
+                <span className="block font-mono text-[10px] text-stone-500">
+                  {tier.label}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeAttribute(def.key, -1)}
+                  disabled={!canDecrease}
+                  aria-label={`Diminuir ${def.name}`}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-parchment-300 bg-parchment-100/70 text-stone-600 transition hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+
+                <span className="w-5 text-center font-mono text-lg font-semibold tabular-nums text-stone-900">
+                  {value}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => onChangeAttribute(def.key, 1)}
+                  disabled={!canIncrease}
+                  aria-label={`Aumentar ${def.name}`}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-argus-600/25 bg-argus-100/90 text-argus-900 transition hover:bg-argus-100 disabled:cursor-not-allowed disabled:border-parchment-300 disabled:bg-parchment-100 disabled:text-stone-400 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Rodapé discreto de pontos */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+        <p className="font-mono text-[11px]">
+          {usedPoints} de {totalPoints} pontos distribuídos •{' '}
+          <span className="text-stone-700">
+            {remainingPoints} {remainingPoints === 1 ? 'restante' : 'restantes'}
+          </span>{' '}
+          • - / + ajustam em passos de 1
+        </p>
+
+        <button
+          type="button"
+          onClick={onResetAttributes}
+          className="inline-flex items-center gap-1 font-mono text-[11px] text-stone-500 transition hover:text-stone-900"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Restaurar padrão</span>
+        </button>
+      </div>
+
+      {/* Tetos Automáticos Fixos resultantes dos Atributos */}
+      <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-parchment-200 pt-4 sm:grid-cols-4">
+        <div className="flex items-center justify-between rounded-xl border border-parchment-200 bg-parchment-100/70 px-3.5 py-2.5">
+          <span className="text-xs font-medium text-stone-600">Vida Máxima</span>
+          <span className="font-mono text-sm font-bold text-stone-900">
+            {derived.maxHealth}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-parchment-200 bg-parchment-100/70 px-3.5 py-2.5">
+          <span className="text-xs font-medium text-stone-600">Estresse Máx.</span>
+          <span className="font-mono text-sm font-bold text-stone-900">
+            {derived.maxStress}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-parchment-200 bg-parchment-100/70 px-3.5 py-2.5">
+          <span className="text-xs font-medium text-stone-600">Sanidade Máx.</span>
+          <span className="font-mono text-sm font-bold text-stone-900">
+            {derived.maxSanity}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-parchment-200 bg-parchment-100/70 px-3.5 py-2.5">
+          <span className="text-xs font-medium text-stone-600">Pool Base</span>
+          <span className="font-mono text-sm font-bold text-argus-800">
+            {derived.baseDicePoolReference}d6
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+};
