@@ -45,8 +45,8 @@ export interface CampaignConfig {
  * Parâmetros globais da campanha ajustáveis pelo Mestre.
  */
 export const campaignConfig: CampaignConfig = {
-  SETTING_NAME: 'Agência / Expresso Argus',
-  CAMPAIGN_TITLE: 'O Protocolo do Expresso (1934)',
+  SETTING_NAME: 'Epifania',
+  CAMPAIGN_TITLE: 'Expresso',
   ERA: 'Anos 1930',
   DICE_MODE: 'd6_pool',
   MAX_DICE_POOL_CAP: 6,

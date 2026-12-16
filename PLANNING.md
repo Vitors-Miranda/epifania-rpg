@@ -101,4 +101,4 @@ Documento de planejamento contendo as **etapas já entregues (Fases 1 a 6)** e o
 3. **Passo 10.3 — Testes de Integração de UI:**
    - Testar invocação de Dom com sobrecarga (`Estresse 5 + Potência 3 => Estresse 6 e -2 Sanidade` + exibição do alerta).
    - Testar compra/venda de equipamentos atualizando saldo e carga.
-   - Testar `Forçar Rolagem` adicionando Estresse apenas ao tirar `1`.
+   - Testar `Forçar Rolagem` adicionando Estresse apenas ao tirar `1`..
