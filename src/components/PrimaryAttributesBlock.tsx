@@ -6,7 +6,7 @@ import {
   type AttributeKey,
 } from '../config/campaignConfig';
 import type { AttributesMap, DerivedMaximums } from '../types/character';
-import { getAttributeScaleTier } from '../utils/yzeCalculations';
+import { getAttributeMaxForKey, getAttributeScaleTier } from '../utils/yzeCalculations';
 import { AttributeRadar } from './AttributeRadar';
 
 interface PrimaryAttributesBlockProps {
@@ -52,10 +52,11 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
             Atributos principais
           </h2>
           <p className="mt-1 text-xs text-stone-500">
-            Orçamento de criação de{' '}
+            Orçamento de{' '}
             <strong className="font-mono text-stone-700">{totalPoints} pontos</strong>{' '}
-            ({campaignConfig.MIN_BASE_ATTRIBUTE} a {campaignConfig.MAX_BASE_ATTRIBUTE}{' '}
-            por atributo).
+            (mín. {campaignConfig.MIN_BASE_ATTRIBUTE}, máx.{' '}
+            {campaignConfig.MAX_NORMAL_ATTRIBUTE} ou{' '}
+            {campaignConfig.MAX_BASE_ATTRIBUTE} no Atributo-Chave).
           </p>
         </div>
 
@@ -75,9 +76,9 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
           const value = attributes[def.key];
           const tier = getAttributeScaleTier(value);
           const isKey = keyAttribute === def.key;
+          const attrCap = getAttributeMaxForKey(def.key, keyAttribute);
           const canDecrease = value > campaignConfig.MIN_BASE_ATTRIBUTE;
-          const canIncrease =
-            value < campaignConfig.MAX_BASE_ATTRIBUTE && remainingPoints > 0;
+          const canIncrease = value < attrCap && remainingPoints > 0;
 
           return (
             <div

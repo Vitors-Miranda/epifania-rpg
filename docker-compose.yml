@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: epifania_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: epifania
+      POSTGRES_PASSWORD: epifania_password
+      POSTGRES_DB: epifania_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - epifania_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U epifania -d epifania_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  epifania_pgdata:

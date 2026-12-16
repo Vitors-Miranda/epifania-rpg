@@ -2,7 +2,6 @@ import type { AttributeKey, CampaignConfig } from '../config/campaignConfig';
 
 export type AttributesMap = Record<AttributeKey, number>;
 
-export type AgencyAffiliation = 'civil' | 'agente';
 export type PortraitFilter = 'sepia' | 'bw';
 
 export type TalentCategory = 'especialidade' | 'dom';
@@ -47,6 +46,7 @@ export interface CatalogTalent {
   maxCost?: number;
   maxStacks?: number;
   description: string;
+  isCustom?: boolean;
 }
 
 export interface AcquiredTalent {
@@ -61,12 +61,6 @@ export interface AcquiredTalent {
   selectedPotency: number;
   description: string;
   isCustom?: boolean;
-}
-
-export interface RelationshipEntry {
-  id: string;
-  characterName: string;
-  bond: string;
 }
 
 export interface DerivedMaximums {
@@ -91,20 +85,17 @@ export interface CharacterIdentity {
   appearance: string;
   portraitUrl: string;
   portraitFilter: PortraitFilter;
-  affiliation: AgencyAffiliation;
-  hasGift: boolean;
   pride: string;
   prideUsedInSession: boolean;
   flaw: string;
   darkSecret: string;
   darkSecretHidden: boolean;
   bigDream: string;
-  companion: string;
-  relationships: RelationshipEntry[];
   notes: string;
 }
 
 export interface CharacterSheetState {
+  id?: string;
   identity: CharacterIdentity;
   attributes: AttributesMap;
   keyAttribute: AttributeKey;
@@ -129,6 +120,8 @@ export type NavTabId =
   | 'especialidades'
   | 'equipamento'
   | 'identidade';
+
+export type IdentitySubTab = 'identificacao' | 'tracos';
 
 export interface RollRequest {
   id: string;

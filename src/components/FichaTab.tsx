@@ -12,7 +12,11 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { SKILL_DEFINITIONS, type AttributeKey } from '../config/campaignConfig';
+import {
+  campaignConfig,
+  SKILL_DEFINITIONS,
+  type AttributeKey,
+} from '../config/campaignConfig';
 import { EQUIPMENT_CATALOG } from '../data/equipmentCatalog';
 import type {
   AcquiredTalent,
@@ -21,15 +25,19 @@ import type {
   CurrentSessionState,
   DerivedMaximums,
   EquipmentItem,
+  IdentitySubTab,
   InventoryEntry,
   NavTabId,
   RollRequest,
 } from '../types/character';
 import {
+  getIdentityCompletion,
+  getMaxTalentsLimit,
   getShortTalentSummary,
   isWeaponMelee,
   parseArmorRating,
   parseEquipmentBonus,
+  sumSkillPoints,
 } from '../utils/yzeCalculations';
 import { CurrentStateBlock } from './CurrentStateBlock';
 import { DiceRollerPanel } from './DiceRollerPanel';
@@ -41,6 +49,7 @@ interface FichaTabProps {
   keyAttribute: AttributeKey;
   skills: Record<string, number>;
   talents: AcquiredTalent[];
+  catalogItems: EquipmentItem[];
   customEquipment: EquipmentItem[];
   inventory: InventoryEntry[];
   armorRatings: Record<string, number>;
@@ -48,6 +57,9 @@ interface FichaTabProps {
   current: CurrentSessionState;
   overloadAlert: string | null;
   onDismissOverloadAlert: () => void;
+  identityBannerDismissed: boolean;
+  onDismissIdentityBanner: () => void;
+  onCompleteIdentity: (subTab: IdentitySubTab) => void;
   onChangeCurrent: (field: keyof CurrentSessionState, delta: number) => void;
   onResetCurrent: () => void;
   onChangeSkillLevel: (skillId: string, delta: number) => void;
@@ -70,14 +82,18 @@ export const FichaTab: React.FC<FichaTabProps> = ({
   attributes,
   keyAttribute,
   skills,
-  talents,
-  customEquipment,
-  inventory,
-  armorRatings,
+  talents = [],
+  catalogItems = [],
+  customEquipment = [],
+  inventory = [],
+  armorRatings = {},
   derived,
   current,
   overloadAlert,
   onDismissOverloadAlert,
+  identityBannerDismissed,
+  onDismissIdentityBanner,
+  onCompleteIdentity,
   onChangeCurrent,
   onResetCurrent,
   onChangeSkillLevel,
@@ -96,11 +112,36 @@ export const FichaTab: React.FC<FichaTabProps> = ({
   const investedSkills = SKILL_DEFINITIONS.filter(
     (skill) => (skills[skill.id] ?? 0) > 0
   );
-
-  const allEquipment = useMemo(
-    () => [...EQUIPMENT_CATALOG, ...customEquipment],
-    [customEquipment]
+  const usedSkillPoints = sumSkillPoints(skills);
+  const remainingSkillPoints = Math.max(
+    0,
+    campaignConfig.STARTING_SKILL_POINTS - usedSkillPoints
   );
+  const maxTalentsLimit = getMaxTalentsLimit(attributes);
+  const identityCompletion = useMemo(
+    () => getIdentityCompletion(identity),
+    [identity]
+  );
+  const showIdentityBanner =
+    !identityBannerDismissed && identityCompletion.percent < 100;
+
+  const missingSummaryText = useMemo(() => {
+    if (
+      identityCompletion.missingTraits.length > 0 &&
+      identityCompletion.missingIdentification.length === 0
+    ) {
+      return `Complete os traços na aba Identidade — faltam: ${identityCompletion.missingTraits.join(', ')}.`;
+    }
+    return `Complete sua ficha na aba Identidade — faltam: ${identityCompletion.missingAll.join(', ')}.`;
+  }, [identityCompletion]);
+
+  const allEquipment = useMemo(() => {
+    const base = catalogItems.length > 0 ? catalogItems : EQUIPMENT_CATALOG;
+    const map = new Map<string, EquipmentItem>();
+    for (const item of base) map.set(item.id, item);
+    for (const item of customEquipment) map.set(item.id, item);
+    return Array.from(map.values());
+  }, [catalogItems, customEquipment]);
 
   const ownedItems = useMemo(() => {
     const byId = new Map(allEquipment.map((item) => [item.id, item]));
@@ -215,6 +256,43 @@ export const FichaTab: React.FC<FichaTabProps> = ({
 
   return (
     <div className="space-y-2.5">
+      {/* Banner sutil de conclusão da aba Identidade (1 linha) */}
+      {showIdentityBanner && (
+        <div
+          role="region"
+          aria-label="Aviso de preenchimento da Identidade"
+          className="flex items-center justify-between gap-2.5 rounded-xl border border-[#E5C16C] bg-[#FBF6E8] px-3 py-1.5 text-xs shadow-sm"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="shrink-0 rounded-full border border-[#E5C16C] bg-[#E5C16C]/25 px-2 py-0.5 font-mono text-[10px] font-bold text-stone-900">
+              Identidade: {identityCompletion.percent}%
+            </span>
+            <p className="truncate text-[11px] text-stone-700" title={missingSummaryText}>
+              {missingSummaryText}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onCompleteIdentity(identityCompletion.targetSubTab)}
+              className="whitespace-nowrap rounded-lg bg-argus-900 px-2.5 py-1 text-[11px] font-semibold text-parchment-50 transition hover:bg-argus-800"
+            >
+              Completar Identidade →
+            </button>
+            <button
+              type="button"
+              onClick={onDismissIdentityBanner}
+              aria-label="Dispensar aviso de identidade"
+              title="Dispensar durante esta sessão"
+              className="rounded-md p-1 text-stone-500 transition hover:bg-[#E5C16C]/25 hover:text-stone-900"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Aviso Visual Destacado de Sobrecarga Mental */}
       {overloadAlert && (
         <div
@@ -252,12 +330,17 @@ export const FichaTab: React.FC<FichaTabProps> = ({
             className="rounded-2xl border border-parchment-300 bg-parchment-50 p-3 shadow-sm"
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-parchment-200 pb-2">
-              <h2
-                id="heading-selected-skills"
-                className="font-editorial text-base font-semibold text-stone-900"
-              >
-                Perícias Selecionadas
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2
+                  id="heading-selected-skills"
+                  className="font-editorial text-base font-semibold text-stone-900"
+                >
+                  Perícias Selecionadas
+                </h2>
+                <span className="rounded-md bg-parchment-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-600 ring-1 ring-parchment-300">
+                  {usedSkillPoints}/{campaignConfig.STARTING_SKILL_POINTS} pts
+                </span>
+              </div>
 
               <button
                 type="button"
@@ -274,11 +357,14 @@ export const FichaTab: React.FC<FichaTabProps> = ({
             </div>
 
             {editingSkills ? (
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="grid max-h-[180px] grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
                 {SKILL_DEFINITIONS.map((skill) => {
                   const level = skills[skill.id] ?? 0;
                   const attrVal = attributes[skill.attribute];
                   const total = attrVal + level;
+                  const canAdd =
+                    level < campaignConfig.MAX_SKILL_CREATION_LEVEL &&
+                    remainingSkillPoints > 0;
 
                   return (
                     <div
@@ -312,7 +398,7 @@ export const FichaTab: React.FC<FichaTabProps> = ({
                         <button
                           type="button"
                           onClick={() => onChangeSkillLevel(skill.id, 1)}
-                          disabled={level >= 5}
+                          disabled={!canAdd}
                           aria-label={`Aumentar ${skill.name}`}
                           className="flex h-5 w-5 items-center justify-center rounded border border-argus-600/30 bg-argus-100 text-argus-900 hover:bg-argus-600/20 disabled:opacity-35"
                         >
@@ -393,6 +479,9 @@ export const FichaTab: React.FC<FichaTabProps> = ({
                   >
                     Especialidades &amp; Dons
                   </h2>
+                  <span className="rounded bg-parchment-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-stone-600">
+                    {talents.length}/{maxTalentsLimit}
+                  </span>
                 </div>
                 <button
                   type="button"

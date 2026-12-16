@@ -1,35 +1,53 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
 import { campaignConfig, type AttributeKey } from './config/campaignConfig';
 import { AtributosTab } from './components/AtributosTab';
+import { CharacterHub } from './components/CharacterHub';
 import { EquipamentoTab } from './components/EquipamentoTab';
 import { EspecialidadesTab } from './components/EspecialidadesTab';
 import { FichaTab } from './components/FichaTab';
 import { IdentidadeTab } from './components/IdentidadeTab';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import { Sidebar } from './components/Sidebar';
 import { TopNavbar } from './components/TopNavbar';
+import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
+import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
+import {
+  createCatalogItem,
+  createCharacter,
+  deleteCharacter,
+  fetchCatalog,
+  fetchCharacters,
+  updateCharacter,
+} from './services/api';
 import type {
   AcquiredTalent,
+  CatalogTalent,
   CharacterIdentity,
   CharacterSheetState,
   CurrentSessionState,
   EquipmentItem,
+  IdentitySubTab,
   NavTabId,
 } from './types/character';
 import {
   calculateDerivedMaximums,
   clampCurrentState,
+  createInitialSheetState,
   DEFAULT_ATTRIBUTES,
+  getAttributeMaxForKey,
   getFullName,
-  loadSheetFromStorage,
-  saveSheetToStorage,
+  getMaxTalentsLimit,
   sumAttributePoints,
+  sumSkillPoints,
 } from './utils/yzeCalculations';
 
 interface ToastState {
   message: string;
   tone: 'info' | 'success';
 }
+
+type AppViewMode = 'hub' | 'onboarding' | 'sheet';
 
 const TAB_HEADER_COPY: Record<
   NavTabId,
@@ -49,7 +67,7 @@ const TAB_HEADER_COPY: Record<
     eyebrow: `Capacidades & Véu • ${campaignConfig.ERA}`,
     title: 'Especialidades e Dons',
     subtitle:
-      'Talentos adquiridos, catálogo oficial de Epifania, criação personalizada e invocação paranormal.',
+      'Talentos adquiridos (teto ⌊(INT+PRE)/2⌋), catálogo oficial de Epifania e invocação paranormal.',
   },
   equipamento: {
     eyebrow: `Suprimentos & Carga • ${campaignConfig.ERA}`,
@@ -62,12 +80,98 @@ const TAB_HEADER_COPY: Record<
 };
 
 export function App() {
+  const [viewMode, setViewMode] = useState<AppViewMode>('hub');
+  const [characters, setCharacters] = useState<CharacterSheetState[]>([]);
+  const [catalogItems, setCatalogItems] =
+    useState<EquipmentItem[]>(EQUIPMENT_CATALOG);
+  const [catalogAbilities, setCatalogAbilities] =
+    useState<CatalogTalent[]>(SPECIALTIES_CATALOG);
+  const [isLoadingHub, setIsLoadingHub] = useState<boolean>(true);
+  const [apiError, setApiError] = useState<string | null>(null);
+
   const [sheet, setSheet] = useState<CharacterSheetState>(() =>
-    loadSheetFromStorage()
+    createInitialSheetState()
   );
   const [activeTab, setActiveTab] = useState<NavTabId>('ficha');
+  const [identitySubTab, setIdentitySubTab] =
+    useState<IdentitySubTab>('identificacao');
+  const [identityBannerDismissed, setIdentityBannerDismissed] =
+    useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [overloadAlert, setOverloadAlert] = useState<string | null>(null);
+
+  const skipNextAutoSaveRef = useRef<boolean>(true);
+  const lastSavedJsonRef = useRef<string>('');
+
+  const showToast = useCallback(
+    (message: string, tone: 'info' | 'success' = 'info') => {
+      setToast({ message, tone });
+    },
+    []
+  );
+
+  const loadHubData = useCallback(async () => {
+    setIsLoadingHub(true);
+    setApiError(null);
+    try {
+      const [charsRes, catRes] = await Promise.all([
+        fetchCharacters(),
+        fetchCatalog(),
+      ]);
+      setCharacters(charsRes);
+      if (catRes.items.length > 0) setCatalogItems(catRes.items);
+      if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
+    } catch (err) {
+      setApiError(
+        err instanceof Error ? err.message : 'Servidor backend indisponível.'
+      );
+    } finally {
+      setIsLoadingHub(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHubData();
+  }, [loadHubData]);
+
+  // Auto-save debounced para o PostgreSQL quando estiver editando uma ficha com id
+  useEffect(() => {
+    if (viewMode !== 'sheet' || !sheet.id) return;
+
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      lastSavedJsonRef.current = JSON.stringify(sheet);
+      return;
+    }
+
+    const serialized = JSON.stringify(sheet);
+    if (serialized === lastSavedJsonRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const updated = await updateCharacter(sheet.id!, sheet);
+        lastSavedJsonRef.current = serialized;
+        setCharacters((prev) =>
+          prev.map((c) => (c.id === updated.id ? updated : c))
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `Erro ao salvar no PostgreSQL: ${err.message}`
+            : 'Falha ao sincronizar alteração com o banco.',
+          'info'
+        );
+      }
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [sheet, viewMode, showToast]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const derived = useMemo(
     () => calculateDerivedMaximums(sheet.attributes),
@@ -79,20 +183,60 @@ export function App() {
     [sheet.attributes]
   );
 
-  useEffect(() => {
-    saveSheetToStorage(sheet);
-  }, [sheet]);
+  const maxTalentsLimit = useMemo(
+    () => getMaxTalentsLimit(sheet.attributes),
+    [sheet.attributes]
+  );
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  const showToast = (message: string, tone: 'info' | 'success' = 'info') => {
-    setToast({ message, tone });
+  // Navegação Hub <-> Onboarding <-> Ficha
+  const handleSelectCharacter = (selected: CharacterSheetState) => {
+    skipNextAutoSaveRef.current = true;
+    setSheet(selected);
+    setActiveTab('ficha');
+    setIdentitySubTab('identificacao');
+    setIdentityBannerDismissed(false);
+    setOverloadAlert(null);
+    setViewMode('sheet');
   };
 
+  const handleReturnToHub = async () => {
+    if (sheet.id) {
+      try {
+        const synced = await updateCharacter(sheet.id, sheet);
+        setCharacters((prev) =>
+          prev.map((c) => (c.id === synced.id ? synced : c))
+        );
+      } catch {
+        // Mantém estado atual caso offline
+      }
+    }
+    setViewMode('hub');
+    void loadHubData();
+  };
+
+  const handleDeleteCharacter = async (id: string) => {
+    await deleteCharacter(id);
+    setCharacters((prev) => prev.filter((c) => c.id !== id));
+    showToast('Investigador removido do arquivo da Agência.', 'info');
+  };
+
+  const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
+    const created = await createCharacter(newSheet);
+    setCharacters((prev) => [created, ...prev]);
+    skipNextAutoSaveRef.current = true;
+    setSheet(created);
+    setActiveTab('ficha');
+    setIdentitySubTab('identificacao');
+    setIdentityBannerDismissed(false);
+    setOverloadAlert(null);
+    setViewMode('sheet');
+    showToast(
+      `Dossiê de ${getFullName(created.identity.firstName, created.identity.lastName)} salvo no PostgreSQL.`,
+      'success'
+    );
+  };
+
+  // Handlers da Ficha
   const handleUpdateIdentity = (identity: CharacterIdentity) => {
     setSheet((prev) => ({
       ...prev,
@@ -105,10 +249,11 @@ export function App() {
     setSheet((prev) => {
       const currentVal = prev.attributes[key];
       const nextVal = currentVal + delta;
+      const maxAllowed = getAttributeMaxForKey(key, prev.keyAttribute);
 
       if (
         nextVal < campaignConfig.MIN_BASE_ATTRIBUTE ||
-        nextVal > campaignConfig.MAX_BASE_ATTRIBUTE
+        nextVal > maxAllowed
       ) {
         return prev;
       }
@@ -125,6 +270,15 @@ export function App() {
         return prev;
       }
 
+      const nextMaxTalents = getMaxTalentsLimit(nextAttributes);
+      if (prev.talents.length > nextMaxTalents) {
+        showToast(
+          `Remova Especialidades/Dons antes de reduzir INT/PRE (teto atual: ${nextMaxTalents}).`,
+          'info'
+        );
+        return prev;
+      }
+
       const nextDerived = calculateDerivedMaximums(nextAttributes);
 
       return {
@@ -137,27 +291,57 @@ export function App() {
   };
 
   const handleSelectKeyAttribute = (key: AttributeKey) => {
-    setSheet((prev) => ({
-      ...prev,
-      keyAttribute: key,
-      lastSavedAt: new Date().toISOString(),
-    }));
+    let clamped = false;
+    setSheet((prev) => {
+      const nextAttributes = { ...prev.attributes };
+      (Object.keys(nextAttributes) as AttributeKey[]).forEach((k) => {
+        if (
+          k !== key &&
+          nextAttributes[k] > campaignConfig.MAX_NORMAL_ATTRIBUTE
+        ) {
+          nextAttributes[k] = campaignConfig.MAX_NORMAL_ATTRIBUTE;
+          clamped = true;
+        }
+      });
+
+      const nextDerived = calculateDerivedMaximums(nextAttributes);
+
+      return {
+        ...prev,
+        keyAttribute: key,
+        attributes: nextAttributes,
+        current: clampCurrentState(prev.current, nextDerived),
+        lastSavedAt: new Date().toISOString(),
+      };
+    });
+
+    if (clamped) {
+      showToast(
+        'O atributo anterior foi ajustado para o limite comum (4) ao trocar o Atributo-Chave.',
+        'info'
+      );
+    }
   };
 
   const handleResetAttributes = () => {
     setSheet((prev) => {
       const nextAttributes = { ...DEFAULT_ATTRIBUTES };
       const nextDerived = calculateDerivedMaximums(nextAttributes);
+      const nextMaxTalents = getMaxTalentsLimit(nextAttributes);
 
       return {
         ...prev,
         attributes: nextAttributes,
         keyAttribute: 'INT',
+        talents: prev.talents.slice(0, nextMaxTalents),
         current: clampCurrentState(prev.current, nextDerived),
         lastSavedAt: new Date().toISOString(),
       };
     });
-    showToast('Atributos base restaurados para a distribuição inicial.', 'info');
+    showToast(
+      'Atributos base restaurados para a distribuição inicial.',
+      'info'
+    );
   };
 
   const handleChangeCurrent = (
@@ -201,13 +385,28 @@ export function App() {
   const handleChangeSkillLevel = (skillId: string, delta: number) => {
     setSheet((prev) => {
       const curr = prev.skills[skillId] ?? 0;
-      const next = Math.min(5, Math.max(0, curr + delta));
+      const next = curr + delta;
+
+      if (next < 0 || next > campaignConfig.MAX_SKILL_CREATION_LEVEL) {
+        return prev;
+      }
+
+      const nextSkills = {
+        ...prev.skills,
+        [skillId]: next,
+      };
+
+      if (sumSkillPoints(nextSkills) > campaignConfig.STARTING_SKILL_POINTS) {
+        showToast(
+          `Limite máximo de ${campaignConfig.STARTING_SKILL_POINTS} pontos de perícias atingido.`,
+          'info'
+        );
+        return prev;
+      }
+
       return {
         ...prev,
-        skills: {
-          ...prev.skills,
-          [skillId]: next,
-        },
+        skills: nextSkills,
         lastSavedAt: new Date().toISOString(),
       };
     });
@@ -264,15 +463,28 @@ export function App() {
       },
       lastSavedAt: new Date().toISOString(),
     }));
-    showToast('Orgulho usado na sessão: +1 sucesso automático aplicado.', 'success');
+    showToast(
+      'Orgulho usado na sessão: +1 sucesso automático aplicado.',
+      'success'
+    );
   };
 
   const handleAddTalent = (talent: AcquiredTalent) => {
-    setSheet((prev) => ({
-      ...prev,
-      talents: [...prev.talents, talent],
-      lastSavedAt: new Date().toISOString(),
-    }));
+    setSheet((prev) => {
+      const limit = getMaxTalentsLimit(prev.attributes);
+      if (prev.talents.length >= limit) {
+        showToast(
+          `Limite máximo de ${limit} Especialidades/Dons atingido (⌊(INT+PRE)/2⌋).`,
+          'info'
+        );
+        return prev;
+      }
+      return {
+        ...prev,
+        talents: [...prev.talents, talent],
+        lastSavedAt: new Date().toISOString(),
+      };
+    });
     showToast(`"${talent.name}" adicionado à ficha.`, 'success');
   };
 
@@ -366,7 +578,10 @@ export function App() {
   const handleBuyItem = (item: EquipmentItem, quantity: number) => {
     const totalCost = item.price * quantity;
     if (sheet.moneyBalance < totalCost) {
-      showToast(`Saldo insuficiente para adquirir ${item.name} ($${totalCost}).`, 'info');
+      showToast(
+        `Saldo insuficiente para adquirir ${item.name} ($${totalCost}).`,
+        'info'
+      );
       return;
     }
 
@@ -422,15 +637,23 @@ export function App() {
     );
   };
 
-  const handleAddCustomItem = (item: EquipmentItem) => {
+  const handleAddCustomItem = async (item: EquipmentItem) => {
+    let savedItem = item;
+    try {
+      savedItem = await createCatalogItem(item);
+      setCatalogItems((prev) => [...prev, savedItem]);
+    } catch {
+      // Fallback local caso servidor momentaneamente indisponível
+    }
+
     setSheet((prev) => ({
       ...prev,
-      customEquipment: [...prev.customEquipment, item],
-      inventory: [...prev.inventory, { itemId: item.id, quantity: 1 }],
+      customEquipment: [...prev.customEquipment, savedItem],
+      inventory: [...prev.inventory, { itemId: savedItem.id, quantity: 1 }],
       lastSavedAt: new Date().toISOString(),
     }));
     showToast(
-      `"${item.name}" cadastrado no catálogo e adicionado ao inventário.`,
+      `"${savedItem.name}" cadastrado no catálogo e adicionado ao inventário.`,
       'success'
     );
   };
@@ -500,7 +723,55 @@ export function App() {
   );
 
   const headerCopy = TAB_HEADER_COPY[activeTab];
-  const fullName = getFullName(sheet.identity.firstName, sheet.identity.lastName);
+  const fullName = getFullName(
+    sheet.identity.firstName,
+    sheet.identity.lastName
+  );
+
+  if (viewMode === 'hub') {
+    return (
+      <>
+        <CharacterHub
+          characters={characters}
+          isLoading={isLoadingHub}
+          apiError={apiError}
+          onRetryConnection={() => void loadHubData()}
+          onSelectCharacter={handleSelectCharacter}
+          onStartOnboarding={() => setViewMode('onboarding')}
+          onDeleteCharacter={handleDeleteCharacter}
+        />
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition ${
+              toast.tone === 'success'
+                ? 'border-argus-600/30 bg-argus-900 text-parchment-50'
+                : 'border-parchment-300 bg-white text-stone-800'
+            }`}
+          >
+            {toast.tone === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <Info className="h-4 w-4 text-brass-500" />
+            )}
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (viewMode === 'onboarding') {
+    return (
+      <OnboardingWizard
+        catalogItems={catalogItems}
+        catalogAbilities={catalogAbilities}
+        onCancel={() => setViewMode('hub')}
+        onComplete={handleCompleteOnboarding}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-parchment-100 text-stone-900">
@@ -514,6 +785,7 @@ export function App() {
           identity={sheet.identity}
           activeTab={activeTab}
           onSelectTab={setActiveTab}
+          onReturnToHub={() => void handleReturnToHub()}
           usedPoints={usedPoints}
           totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
           talentsCount={sheet.talents.length}
@@ -544,6 +816,7 @@ export function App() {
               keyAttribute={sheet.keyAttribute}
               skills={sheet.skills}
               talents={sheet.talents}
+              catalogItems={catalogItems}
               customEquipment={sheet.customEquipment}
               inventory={sheet.inventory}
               armorRatings={sheet.armorRatings}
@@ -551,6 +824,12 @@ export function App() {
               current={sheet.current}
               overloadAlert={overloadAlert}
               onDismissOverloadAlert={() => setOverloadAlert(null)}
+              identityBannerDismissed={identityBannerDismissed}
+              onDismissIdentityBanner={() => setIdentityBannerDismissed(true)}
+              onCompleteIdentity={(subTab) => {
+                setIdentitySubTab(subTab);
+                setActiveTab('identidade');
+              }}
               onChangeCurrent={handleChangeCurrent}
               onResetCurrent={handleResetCurrent}
               onChangeSkillLevel={handleChangeSkillLevel}
@@ -581,13 +860,14 @@ export function App() {
           {activeTab === 'especialidades' && (
             <EspecialidadesTab
               talents={sheet.talents}
+              catalogAbilities={catalogAbilities}
+              maxTalentsLimit={maxTalentsLimit}
               intelecto={sheet.attributes.INT}
               occultSkillLevel={sheet.skills.occult ?? 0}
               currentStress={sheet.current.stress}
               maxStress={derived.maxStress}
               currentSanity={sheet.current.sanity}
               maxSanity={derived.maxSanity}
-              hasGift={sheet.identity.hasGift}
               onAddTalent={handleAddTalent}
               onRemoveTalent={handleRemoveTalent}
               onUpdatePotency={handleUpdateTalentPotency}
@@ -598,13 +878,14 @@ export function App() {
           {activeTab === 'equipamento' && (
             <EquipamentoTab
               forca={sheet.attributes.FOR}
+              catalogItems={catalogItems}
               customEquipment={sheet.customEquipment}
               inventory={sheet.inventory}
               moneyBalance={sheet.moneyBalance}
               moneySpent={sheet.moneySpent}
               onBuyItem={handleBuyItem}
               onSellOrRemoveItem={handleSellOrRemoveItem}
-              onAddCustomItem={handleAddCustomItem}
+              onAddCustomItem={(item) => void handleAddCustomItem(item)}
               onUpdateMoneyBalance={handleUpdateMoneyBalance}
             />
           )}
@@ -613,6 +894,8 @@ export function App() {
             <IdentidadeTab
               identity={sheet.identity}
               onUpdateIdentity={handleUpdateIdentity}
+              activeSubTab={identitySubTab}
+              onChangeSubTab={setIdentitySubTab}
             />
           )}
         </main>

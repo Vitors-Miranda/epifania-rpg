@@ -24,6 +24,7 @@ import { ItemArtwork } from './ItemArtwork';
 
 interface EquipamentoTabProps {
   forca: number;
+  catalogItems?: EquipmentItem[];
   customEquipment: EquipmentItem[];
   inventory: InventoryEntry[];
   moneyBalance: number;
@@ -50,8 +51,9 @@ function formatWeight(w: number): string {
 
 export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
   forca,
-  customEquipment,
-  inventory,
+  catalogItems = [],
+  customEquipment = [],
+  inventory = [],
   moneyBalance,
   moneySpent,
   onBuyItem,
@@ -88,10 +90,16 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
   const [customImageUrl, setCustomImageUrl] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const allCatalogItems = useMemo(
-    () => [...EQUIPMENT_CATALOG, ...customEquipment],
-    [customEquipment]
-  );
+  const allCatalogItems = useMemo(() => {
+    const base =
+      catalogItems && catalogItems.length > 0
+        ? catalogItems
+        : EQUIPMENT_CATALOG;
+    const map = new Map<string, EquipmentItem>();
+    for (const item of base) map.set(item.id, item);
+    for (const item of customEquipment) map.set(item.id, item);
+    return Array.from(map.values());
+  }, [catalogItems, customEquipment]);
 
   const itemById = useMemo(() => {
     const map = new Map<string, EquipmentItem>();
@@ -584,48 +592,48 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                     </div>
 
                     {/* Estatísticas Mecânicas */}
-                    {(selectedItem.stats.bonus ||
-                      selectedItem.stats.damage ||
-                      selectedItem.stats.range ||
-                      selectedItem.stats.armor) && (
+                    {(selectedItem.stats?.bonus ||
+                      selectedItem.stats?.damage ||
+                      selectedItem.stats?.range ||
+                      selectedItem.stats?.armor) && (
                       <div className="grid grid-cols-2 gap-2">
-                        {selectedItem.stats.bonus && (
+                        {selectedItem.stats?.bonus && (
                           <div className="rounded-xl border border-parchment-300 bg-white px-3 py-2">
                             <span className="block font-mono text-[9px] uppercase text-stone-400">
                               Bônus
                             </span>
                             <span className="font-mono text-xs font-bold text-stone-900">
-                              {selectedItem.stats.bonus}
+                              {selectedItem.stats?.bonus}
                             </span>
                           </div>
                         )}
-                        {selectedItem.stats.damage && (
+                        {selectedItem.stats?.damage && (
                           <div className="rounded-xl border border-parchment-300 bg-white px-3 py-2">
                             <span className="block font-mono text-[9px] uppercase text-stone-400">
                               Dano
                             </span>
                             <span className="font-mono text-xs font-bold text-stone-900">
-                              {selectedItem.stats.damage}
+                              {selectedItem.stats?.damage}
                             </span>
                           </div>
                         )}
-                        {selectedItem.stats.range && (
+                        {selectedItem.stats?.range && (
                           <div className="rounded-xl border border-parchment-300 bg-white px-3 py-2">
                             <span className="block font-mono text-[9px] uppercase text-stone-400">
                               Alcance
                             </span>
                             <span className="font-mono text-xs font-bold text-stone-900">
-                              {selectedItem.stats.range}
+                              {selectedItem.stats?.range}
                             </span>
                           </div>
                         )}
-                        {selectedItem.stats.armor && (
+                        {selectedItem.stats?.armor && (
                           <div className="rounded-xl border border-parchment-300 bg-white px-3 py-2">
                             <span className="block font-mono text-[9px] uppercase text-stone-400">
                               Armadura
                             </span>
                             <span className="font-mono text-xs font-bold text-stone-900">
-                              {selectedItem.stats.armor}
+                              {selectedItem.stats?.armor}
                             </span>
                           </div>
                         )}

@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Character {
+  id                 String   @id @default(cuid())
+  firstName          String   @map("first_name")
+  lastName           String   @map("last_name")
+  archetype          String   @default("Investigador")
+  appearance         String   @default("")
+  portraitUrl        String   @default("") @map("portrait_url")
+  portraitFilter     String   @default("sepia") @map("portrait_filter")
+  keyAttribute       String   @default("INT") @map("key_attribute")
+  attrFor            Int      @default(3) @map("attr_for")
+  attrAgi            Int      @default(3) @map("attr_agi")
+  attrInt            Int      @default(4) @map("attr_int")
+  attrPre            Int      @default(3) @map("attr_pre")
+  currentHealth      Int      @default(4) @map("current_health")
+  maxHealth          Int      @default(4) @map("max_health")
+  currentStress      Int      @default(0) @map("current_stress")
+  currentSanity      Int      @default(10) @map("current_sanity")
+  maxSanity          Int      @default(10) @map("max_sanity")
+  moneyBalance       Int      @default(1000) @map("money_balance")
+  moneySpent         Int      @default(0) @map("money_spent")
+  notes              String   @default("")
+  pride              String   @default("")
+  prideUsedInSession Boolean  @default(false) @map("pride_used_in_session")
+  flaw               String   @default("")
+  darkSecret         String   @default("") @map("dark_secret")
+  darkSecretHidden   Boolean  @default(true) @map("dark_secret_hidden")
+  bigDream           String   @default("") @map("big_dream")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  skills    CharacterSkill[]
+  items     CharacterItem[]
+  abilities CharacterAbility[]
+
+  @@map("characters")
+}
+
+model CharacterSkill {
+  id          String    @id @default(cuid())
+  characterId String    @map("character_id")
+  skillId     String    @map("skill_id")
+  level       Int       @default(0)
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, skillId])
+  @@map("character_skills")
+}
+
+model CatalogItem {
+  id             String   @id
+  name           String
+  category       String
+  price          Int
+  weight         Float
+  description    String
+  summary        String   @default("")
+  bonus          String?
+  damage         String?
+  range          String?
+  armor          String?
+  imageUrl       String?  @map("image_url")
+  isCustom       Boolean  @default(false) @map("is_custom")
+  createdAt      DateTime @default(now()) @map("created_at")
+  characterItems CharacterItem[]
+
+  @@map("catalog_items")
+}
+
+model CharacterItem {
+  id                 String      @id @default(cuid())
+  characterId        String      @map("character_id")
+  itemId             String      @map("item_id")
+  quantity           Int         @default(1)
+  currentArmorRating Int?        @map("current_armor_rating")
+  character          Character   @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  item               CatalogItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, itemId])
+  @@map("character_items")
+}
+
+model CatalogAbility {
+  id                 String   @id
+  name               String
+  category           String
+  discipline         String?
+  costLabel          String?  @map("cost_label")
+  minCost            Int      @default(0) @map("min_cost")
+  maxCost            Int      @default(0) @map("max_cost")
+  maxStacks          Int      @default(1) @map("max_stacks")
+  description        String
+  isCustom           Boolean  @default(false) @map("is_custom")
+  createdAt          DateTime @default(now()) @map("created_at")
+  characterAbilities CharacterAbility[]
+
+  @@map("catalog_abilities")
+}
+
+model CharacterAbility {
+  id              String         @id @default(cuid())
+  characterId     String         @map("character_id")
+  abilityId       String         @map("ability_id")
+  selectedPotency Int            @default(0) @map("selected_potency")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  character       Character      @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  ability         CatalogAbility @relation(fields: [abilityId], references: [id], onDelete: Cascade)
+
+  @@map("character_abilities")
+}

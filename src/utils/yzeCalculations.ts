@@ -13,8 +13,6 @@ import type {
   DerivedMaximums,
   EquipmentItem,
   HealthStatus,
-  InventoryEntry,
-  RelationshipEntry,
   SanityStatus,
   StressStatus,
 } from '../types/character';
@@ -88,23 +86,42 @@ export const STORAGE_KEY = 'argus_yze_character_sheet_v1';
 export const DEFAULT_ATTRIBUTES: AttributesMap = {
   FOR: 3,
   AGI: 3,
-  INT: 4,
+  INT: 5,
   PRE: 3,
 };
 
+export const DEFAULT_EMPTY_SKILLS: Record<string, number> = Object.fromEntries(
+  SKILL_DEFINITIONS.map((s) => [s.id, 0])
+);
+
 export const DEFAULT_SKILLS: Record<string, number> = {
+  ...DEFAULT_EMPTY_SKILLS,
   observation: 2,
+  investigation: 2,
+  occult: 2,
   marksmanship: 2,
-  persuasion: 1,
-  occult: 1,
-  stealth: 0,
-  brawl: 0,
-  endurance: 0,
-  medicine: 0,
+  persuasion: 2,
 };
 
 export function sumAttributePoints(attributes: AttributesMap): number {
   return attributes.FOR + attributes.AGI + attributes.INT + attributes.PRE;
+}
+
+export function sumSkillPoints(skills: Record<string, number>): number {
+  return Object.values(skills).reduce((sum, val) => sum + (val || 0), 0);
+}
+
+export function getAttributeMaxForKey(
+  key: AttributeKey,
+  keyAttribute: AttributeKey
+): number {
+  return key === keyAttribute
+    ? campaignConfig.MAX_BASE_ATTRIBUTE
+    : campaignConfig.MAX_NORMAL_ATTRIBUTE;
+}
+
+export function getMaxTalentsLimit(attributes: AttributesMap): number {
+  return Math.floor((attributes.INT + attributes.PRE) / 2);
 }
 
 export function getAttributeScaleTier(level: number): AttributeScaleTier {
@@ -119,13 +136,8 @@ export function calculateDerivedMaximums(
 ): DerivedMaximums {
   const { FOR, AGI, INT, PRE } = attributes;
 
-  // Vida Máxima: base física Math.ceil((FOR + AGI) / 2) + 1
   const maxHealth = Math.max(1, Math.ceil((FOR + AGI) / 2) + 1);
-
-  // Estresse Máximo fixo em 6 (escala 0 a 6)
   const maxStress = campaignConfig.MAX_STRESS_DEFAULT;
-
-  // Sanidade / Lucidez Máxima: base da campanha (10) modulada por Intelecto (INT - 4)
   const maxSanity = Math.max(4, campaignConfig.MAX_SANITY_DEFAULT + (INT - 4));
 
   const highestAttr = Math.max(FOR, AGI, INT, PRE);
@@ -158,6 +170,43 @@ export function clampCurrentState(
   };
 }
 
+export function createBlankSheetForOnboarding(): CharacterSheetState {
+  const attrs: AttributesMap = { FOR: 2, AGI: 2, INT: 2, PRE: 2 };
+  const derived = calculateDerivedMaximums(attrs);
+  return {
+    identity: {
+      firstName: '',
+      lastName: '',
+      archetype: 'Investigador de Campo',
+      appearance: '',
+      portraitUrl: '',
+      portraitFilter: 'sepia',
+      pride: '',
+      prideUsedInSession: false,
+      flaw: '',
+      darkSecret: '',
+      darkSecretHidden: false,
+      bigDream: '',
+      notes: '',
+    },
+    attributes: attrs,
+    keyAttribute: 'INT',
+    skills: { ...DEFAULT_EMPTY_SKILLS },
+    talents: [],
+    customEquipment: [],
+    inventory: [],
+    armorRatings: {},
+    moneyBalance: campaignConfig.STARTING_MONEY,
+    moneySpent: 0,
+    current: {
+      health: derived.maxHealth,
+      stress: 0,
+      sanity: derived.maxSanity,
+    },
+    lastSavedAt: new Date().toISOString(),
+  };
+}
+
 export function createInitialSheetState(): CharacterSheetState {
   const derived = calculateDerivedMaximums(DEFAULT_ATTRIBUTES);
   return {
@@ -169,8 +218,6 @@ export function createInitialSheetState(): CharacterSheetState {
         'Sobretudo de lã grafite, chapéu clochê discreto, olhar atento e cicatriz fina na mão esquerda.',
       portraitUrl: '',
       portraitFilter: 'sepia',
-      affiliation: 'agente',
-      hasGift: false,
       pride: 'Nunca deixo uma pista para trás, custe o que custar.',
       prideUsedInSession: false,
       flaw: 'Obsessão perigosa por respostas mesmo sob fogo cruzado.',
@@ -179,14 +226,6 @@ export function createInitialSheetState(): CharacterSheetState {
       darkSecretHidden: true,
       bigDream:
         'Descobrir quem opera os desvios ferroviários clandestinos antes que o Expresso chegue ao fim da linha.',
-      companion: 'Arthur Pendelton (Fotógrafo Forense)',
-      relationships: [
-        {
-          id: 'rel-1',
-          characterName: 'Arthur Pendelton',
-          bond: 'Confia minha retaguarda, mas sabe que escondo páginas do meu caderno.',
-        },
-      ],
       notes:
         'Verificar o manifesto de carga da estação de Linz e comparar com o carimbo da Agência Argus.',
     },
@@ -228,7 +267,13 @@ export function createInitialSheetState(): CharacterSheetState {
 
 export function getFullName(firstName: string, lastName: string): string {
   const full = `${firstName} ${lastName}`.trim();
-  return full || 'Agente Sem Nome';
+  return full || 'Investigador Sem Nome';
+}
+
+export function getInitials(firstName: string, lastName: string): string {
+  const a = firstName.trim().charAt(0).toUpperCase();
+  const b = lastName.trim().charAt(0).toUpperCase();
+  return `${a}${b}` || 'EA';
 }
 
 export function getHealthStatus(current: number, max: number): HealthStatus {
@@ -288,350 +333,54 @@ export function getAnomalyExposure(currentSanity: number, maxSanity: number): {
   };
 }
 
-export function loadSheetFromStorage(): CharacterSheetState {
-  const fallback = createInitialSheetState();
-  if (typeof window === 'undefined') return fallback;
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const parsedAttrs = (parsed.attributes ?? {}) as Record<string, unknown>;
-
-    const clampAttr = (val: unknown, def: number) => {
-      if (typeof val !== 'number' || Number.isNaN(val)) return def;
-      return Math.min(
-        campaignConfig.MAX_BASE_ATTRIBUTE,
-        Math.max(campaignConfig.MIN_BASE_ATTRIBUTE, Math.round(val))
-      );
-    };
-
-    const attributes: AttributesMap = {
-      FOR: clampAttr(parsedAttrs.FOR, DEFAULT_ATTRIBUTES.FOR),
-      AGI: clampAttr(parsedAttrs.AGI, DEFAULT_ATTRIBUTES.AGI),
-      INT: clampAttr(
-        parsedAttrs.INT ?? parsedAttrs.RAZ,
-        DEFAULT_ATTRIBUTES.INT
-      ),
-      PRE: clampAttr(parsedAttrs.PRE, DEFAULT_ATTRIBUTES.PRE),
-    };
-
-    if (sumAttributePoints(attributes) > campaignConfig.STARTING_ATTRIBUTE_POINTS) {
-      return fallback;
-    }
-
-    const derived = calculateDerivedMaximums(attributes);
-    const parsedCurrent = (parsed.current ?? {}) as Record<string, unknown>;
-
-    const rawCurrent: CurrentSessionState = {
-      health:
-        typeof parsedCurrent.health === 'number'
-          ? parsedCurrent.health
-          : derived.maxHealth,
-      stress:
-        typeof parsedCurrent.stress === 'number' ? parsedCurrent.stress : 0,
-      sanity:
-        typeof parsedCurrent.sanity === 'number'
-          ? parsedCurrent.sanity
-          : derived.maxSanity,
-    };
-
-    const parsedIdentity = (parsed.identity ?? {}) as Record<string, unknown>;
-    let firstName = fallback.identity.firstName;
-    let lastName = fallback.identity.lastName;
-    if (typeof parsedIdentity.firstName === 'string') {
-      firstName = parsedIdentity.firstName;
-      lastName =
-        typeof parsedIdentity.lastName === 'string'
-          ? parsedIdentity.lastName
-          : '';
-    } else if (
-      typeof parsedIdentity.name === 'string' &&
-      parsedIdentity.name.trim()
-    ) {
-      const parts = parsedIdentity.name.trim().split(/\s+/);
-      firstName = parts[0] ?? fallback.identity.firstName;
-      lastName = parts.slice(1).join(' ');
-    }
-
-    const parsedKeyAttr = parsed.keyAttribute;
-    const validKeyAttr: AttributeKey =
-      parsedKeyAttr === 'FOR' ||
-      parsedKeyAttr === 'AGI' ||
-      parsedKeyAttr === 'INT' ||
-      parsedKeyAttr === 'PRE'
-        ? parsedKeyAttr
-        : parsedKeyAttr === 'RAZ'
-        ? 'INT'
-        : fallback.keyAttribute;
-
-    const parsedSkills = (parsed.skills ?? {}) as Record<string, unknown>;
-    const skills: Record<string, number> = { ...DEFAULT_SKILLS };
-    for (const def of SKILL_DEFINITIONS) {
-      const v = parsedSkills[def.id];
-      if (typeof v === 'number' && !Number.isNaN(v)) {
-        skills[def.id] = Math.min(5, Math.max(0, Math.round(v)));
-      }
-    }
-
-    const relationships: RelationshipEntry[] = Array.isArray(
-      parsedIdentity.relationships
-    )
-      ? parsedIdentity.relationships
-          .filter(
-            (item): item is Record<string, unknown> =>
-              typeof item === 'object' && item !== null
-          )
-          .map((item, idx) => ({
-            id: typeof item.id === 'string' ? item.id : `rel-migrated-${idx}`,
-            characterName:
-              typeof item.characterName === 'string' ? item.characterName : '',
-            bond: typeof item.bond === 'string' ? item.bond : '',
-          }))
-      : fallback.identity.relationships;
-
-    const talents: AcquiredTalent[] = Array.isArray(parsed.talents)
-      ? parsed.talents
-          .filter(
-            (item): item is Record<string, unknown> =>
-              typeof item === 'object' && item !== null
-          )
-          .map((item, idx) => {
-            const category = item.category === 'dom' ? 'dom' : 'especialidade';
-            const minCost =
-              typeof item.minCost === 'number'
-                ? Math.min(3, Math.max(category === 'dom' ? 1 : 0, item.minCost))
-                : category === 'dom'
-                ? 1
-                : 0;
-            const maxCost =
-              typeof item.maxCost === 'number'
-                ? Math.min(3, Math.max(minCost, item.maxCost))
-                : category === 'dom'
-                ? 3
-                : 0;
-            const selectedPotency =
-              typeof item.selectedPotency === 'number'
-                ? Math.min(maxCost, Math.max(minCost, item.selectedPotency))
-                : minCost;
-
-            return {
-              instanceId:
-                typeof item.instanceId === 'string'
-                  ? item.instanceId
-                  : `talent-migrated-${idx}`,
-              catalogId:
-                typeof item.catalogId === 'string' ? item.catalogId : undefined,
-              name:
-                typeof item.name === 'string' && item.name.trim()
-                  ? item.name
-                  : 'Talento',
-              category,
-              discipline:
-                typeof item.discipline === 'string'
-                  ? item.discipline
-                  : undefined,
-              costLabel:
-                typeof item.costLabel === 'string'
-                  ? item.costLabel.replace(/PVo/g, 'Estresse')
-                  : undefined,
-              minCost,
-              maxCost,
-              selectedPotency,
-              description:
-                typeof item.description === 'string'
-                  ? item.description.replace(/PVo/g, 'Estresse')
-                  : '',
-              isCustom: Boolean(item.isCustom),
-            };
-          })
-      : fallback.talents;
-
-    const customEquipment: EquipmentItem[] = Array.isArray(
-      parsed.customEquipment
-    )
-      ? parsed.customEquipment
-          .filter(
-            (item): item is Record<string, unknown> =>
-              typeof item === 'object' && item !== null
-          )
-          .map((item, idx) => {
-            const cat =
-              item.category === 'Armas' ||
-              item.category === 'Armaduras' ||
-              item.category === 'Investigação e Sobrevivência'
-                ? item.category
-                : 'Investigação e Sobrevivência';
-            const statsObj = (
-              typeof item.stats === 'object' && item.stats !== null
-                ? item.stats
-                : {}
-            ) as Record<string, unknown>;
-            return {
-              id:
-                typeof item.id === 'string'
-                  ? item.id
-                  : `custom-eq-${idx}`,
-              name:
-                typeof item.name === 'string' && item.name.trim()
-                  ? item.name
-                  : 'Item Personalizado',
-              category: cat,
-              price:
-                typeof item.price === 'number' && !Number.isNaN(item.price)
-                  ? Math.max(0, item.price)
-                  : 0,
-              weight:
-                typeof item.weight === 'number' && !Number.isNaN(item.weight)
-                  ? Math.max(0, item.weight)
-                  : 0.5,
-              description:
-                typeof item.description === 'string' ? item.description : '',
-              summary:
-                typeof item.summary === 'string' ? item.summary : cat,
-              stats: {
-                bonus:
-                  typeof statsObj.bonus === 'string'
-                    ? statsObj.bonus
-                    : undefined,
-                damage:
-                  typeof statsObj.damage === 'string'
-                    ? statsObj.damage
-                    : undefined,
-                range:
-                  typeof statsObj.range === 'string'
-                    ? statsObj.range
-                    : undefined,
-                armor:
-                  typeof statsObj.armor === 'string'
-                    ? statsObj.armor
-                    : undefined,
-              },
-              imageUrl:
-                typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
-              isCustom: true,
-            };
-          })
-      : fallback.customEquipment;
-
-    const inventory: InventoryEntry[] = Array.isArray(parsed.inventory)
-      ? parsed.inventory
-          .filter(
-            (entry): entry is Record<string, unknown> =>
-              typeof entry === 'object' && entry !== null
-          )
-          .map((entry) => ({
-            itemId: typeof entry.itemId === 'string' ? entry.itemId : '',
-            quantity:
-              typeof entry.quantity === 'number' && entry.quantity > 0
-                ? Math.round(entry.quantity)
-                : 1,
-          }))
-          .filter((entry) => Boolean(entry.itemId))
-      : fallback.inventory;
-
-    const rawArmorRatings = (
-      typeof parsed.armorRatings === 'object' && parsed.armorRatings !== null
-        ? parsed.armorRatings
-        : {}
-    ) as Record<string, unknown>;
-    const armorRatings: Record<string, number> = { ...fallback.armorRatings };
-    for (const [k, v] of Object.entries(rawArmorRatings)) {
-      if (typeof v === 'number' && !Number.isNaN(v)) {
-        armorRatings[k] = Math.max(0, Math.min(10, Math.round(v)));
-      }
-    }
-
-    const moneyBalance =
-      typeof parsed.moneyBalance === 'number' &&
-      !Number.isNaN(parsed.moneyBalance)
-        ? Math.max(0, parsed.moneyBalance)
-        : fallback.moneyBalance;
-
-    const moneySpent =
-      typeof parsed.moneySpent === 'number' && !Number.isNaN(parsed.moneySpent)
-        ? Math.max(0, parsed.moneySpent)
-        : fallback.moneySpent;
-
-    return {
-      identity: {
-        firstName,
-        lastName,
-        archetype:
-          typeof parsedIdentity.archetype === 'string' &&
-          parsedIdentity.archetype.trim()
-            ? parsedIdentity.archetype
-            : fallback.identity.archetype,
-        appearance:
-          typeof parsedIdentity.appearance === 'string'
-            ? parsedIdentity.appearance
-            : fallback.identity.appearance,
-        portraitUrl:
-          typeof parsedIdentity.portraitUrl === 'string'
-            ? parsedIdentity.portraitUrl
-            : '',
-        portraitFilter:
-          parsedIdentity.portraitFilter === 'bw' ? 'bw' : 'sepia',
-        affiliation:
-          parsedIdentity.affiliation === 'civil' ? 'civil' : 'agente',
-        hasGift: Boolean(parsedIdentity.hasGift),
-        pride:
-          typeof parsedIdentity.pride === 'string'
-            ? parsedIdentity.pride
-            : fallback.identity.pride,
-        prideUsedInSession: Boolean(parsedIdentity.prideUsedInSession),
-        flaw:
-          typeof parsedIdentity.flaw === 'string'
-            ? parsedIdentity.flaw
-            : fallback.identity.flaw,
-        darkSecret:
-          typeof parsedIdentity.darkSecret === 'string'
-            ? parsedIdentity.darkSecret
-            : fallback.identity.darkSecret,
-        darkSecretHidden:
-          typeof parsedIdentity.darkSecretHidden === 'boolean'
-            ? parsedIdentity.darkSecretHidden
-            : true,
-        bigDream:
-          typeof parsedIdentity.bigDream === 'string'
-            ? parsedIdentity.bigDream
-            : fallback.identity.bigDream,
-        companion:
-          typeof parsedIdentity.companion === 'string'
-            ? parsedIdentity.companion
-            : fallback.identity.companion,
-        relationships,
-        notes:
-          typeof parsedIdentity.notes === 'string'
-            ? parsedIdentity.notes
-            : fallback.identity.notes,
-      },
-      attributes,
-      keyAttribute: validKeyAttr,
-      skills,
-      talents,
-      customEquipment,
-      inventory,
-      armorRatings,
-      moneyBalance,
-      moneySpent,
-      current: clampCurrentState(rawCurrent, derived),
-      lastSavedAt:
-        typeof parsed.lastSavedAt === 'string'
-          ? parsed.lastSavedAt
-          : fallback.lastSavedAt,
-    };
-  } catch {
-    return fallback;
-  }
+export interface IdentityCompletionSummary {
+  percent: number;
+  filledCount: number;
+  totalCount: number;
+  missingIdentification: string[];
+  missingTraits: string[];
+  missingAll: string[];
+  targetSubTab: 'identificacao' | 'tracos';
 }
 
-export function saveSheetToStorage(sheet: CharacterSheetState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sheet));
-  } catch {
-    // Ignore storage quota errors gracefully
-  }
+export function getIdentityCompletion(
+  identity: CharacterSheetState['identity']
+): IdentityCompletionSummary {
+  const idFields: Array<{ value: string; label: string }> = [
+    { value: identity.firstName, label: 'Nome' },
+    { value: identity.lastName, label: 'Sobrenome' },
+    { value: identity.archetype, label: 'Arquétipo' },
+    { value: identity.appearance, label: 'Aparência' },
+  ];
+
+  const traitFields: Array<{ value: string; label: string }> = [
+    { value: identity.pride, label: 'Orgulho' },
+    { value: identity.flaw, label: 'Fraqueza' },
+    { value: identity.darkSecret, label: 'Segredo Sombrio' },
+    { value: identity.bigDream, label: 'Grande Sonho' },
+  ];
+
+  const missingIdentification = idFields
+    .filter((f) => !f.value?.trim())
+    .map((f) => f.label);
+  const missingTraits = traitFields
+    .filter((f) => !f.value?.trim())
+    .map((f) => f.label);
+  const missingAll = [...missingIdentification, ...missingTraits];
+
+  const totalCount = idFields.length + traitFields.length;
+  const filledCount = totalCount - missingAll.length;
+  const percent = Math.round((filledCount / totalCount) * 100);
+  const targetSubTab =
+    missingIdentification.length > 0 ? 'identificacao' : 'tracos';
+
+  return {
+    percent,
+    filledCount,
+    totalCount,
+    missingIdentification,
+    missingTraits,
+    missingAll,
+    targetSubTab,
+  };
 }

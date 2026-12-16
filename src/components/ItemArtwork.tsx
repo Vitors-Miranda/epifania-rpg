@@ -36,16 +36,16 @@ export function getItemInitials(name: string): string {
 
 export function getItemTopPill(item: EquipmentItem): string {
   const { stats, weight } = item;
-  if (stats.bonus && stats.damage) {
+  if (stats?.bonus && stats?.damage) {
     return `${stats.bonus} D6 • DANO ${stats.damage}`.toUpperCase();
   }
-  if (stats.armor) {
+  if (stats?.armor) {
     return `ARMADURA ${stats.armor}`.toUpperCase();
   }
-  if (stats.bonus) {
+  if (stats?.bonus) {
     return `${stats.bonus} • PESO ${weight}`.toUpperCase();
   }
-  if (stats.damage) {
+  if (stats?.damage) {
     return `DANO ${stats.damage} • PESO ${weight}`.toUpperCase();
   }
   return `${item.category === 'Investigação e Sobrevivência' ? 'SUPRIMENTO' : item.category} • PESO ${weight}`.toUpperCase();

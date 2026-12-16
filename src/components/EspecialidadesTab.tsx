@@ -23,13 +23,14 @@ import { DieFace } from './DieFace';
 
 interface EspecialidadesTabProps {
   talents: AcquiredTalent[];
+  catalogAbilities?: CatalogTalent[];
+  maxTalentsLimit: number;
   intelecto: number;
   occultSkillLevel: number;
   currentStress: number;
   maxStress: number;
   currentSanity: number;
   maxSanity: number;
-  hasGift: boolean;
   onAddTalent: (talent: AcquiredTalent) => void;
   onRemoveTalent: (instanceId: string) => void;
   onUpdatePotency: (instanceId: string, potency: number) => void;
@@ -67,13 +68,14 @@ function rollD6(): number {
 
 export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
   talents,
+  catalogAbilities,
+  maxTalentsLimit,
   intelecto,
   occultSkillLevel,
   currentStress,
   maxStress,
   currentSanity,
   maxSanity,
-  hasGift,
   onAddTalent,
   onRemoveTalent,
   onUpdatePotency,
@@ -124,9 +126,15 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
     return map;
   }, [talents]);
 
+  const activeCatalog =
+    catalogAbilities && catalogAbilities.length > 0
+      ? catalogAbilities
+      : SPECIALTIES_CATALOG;
+  const isAtTalentCap = talents.length >= maxTalentsLimit;
+
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return SPECIALTIES_CATALOG.filter((item) => {
+    return activeCatalog.filter((item) => {
       if (filter !== 'all' && item.category !== filter) return false;
       if (!q) return true;
       return (
@@ -135,12 +143,13 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
         (item.discipline && item.discipline.toLowerCase().includes(q))
       );
     });
-  }, [filter, searchQuery]);
+  }, [activeCatalog, filter, searchQuery]);
 
   const specialtiesList = talents.filter((t) => t.category === 'especialidade');
   const giftsList = talents.filter((t) => t.category === 'dom');
 
   const handleAddFromCatalog = (item: CatalogTalent) => {
+    if (isAtTalentCap) return;
     const minCost = item.category === 'dom' ? item.minCost ?? 1 : 0;
     const maxCost = item.category === 'dom' ? item.maxCost ?? 3 : 0;
     const newEntry: AcquiredTalent = {
@@ -257,6 +266,17 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-1.5 text-xs">
+            <span className="text-stone-500">Limite (⌊(INT+PRE)/2⌋):</span>
+            <strong
+              className={`font-mono ${
+                isAtTalentCap ? 'text-amber-700' : 'text-argus-800'
+              }`}
+            >
+              {talents.length} / {maxTalentsLimit}
+            </strong>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-1.5 text-xs">
             <span className="text-stone-500">Estresse:</span>
             <strong
               className={`font-mono ${
@@ -274,24 +294,24 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
             <strong className="font-mono text-argus-800">
               {currentSanity} / {maxSanity}
             </strong>
-            {!hasGift && giftsList.length > 0 && (
-              <span className="font-mono text-[10px] text-amber-700">
-                (Ative &ldquo;Portador de Dom&rdquo; em Identidade)
-              </span>
-            )}
           </div>
         </div>
 
         <button
           type="button"
+          disabled={isAtTalentCap}
           onClick={() => {
             setModalMode('catalog');
             setIsModalOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-argus-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800 active:scale-[0.99]"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-argus-900 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Plus className="h-4 w-4 text-brass-400" />
-          <span>Adicionar Especialidade ou Dom</span>
+          <span>
+            {isAtTalentCap
+              ? `Limite atingido (${talents.length}/${maxTalentsLimit})`
+              : 'Adicionar Especialidade ou Dom'}
+          </span>
         </button>
       </div>
 
@@ -610,7 +630,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                     : 'border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-100'
                 }`}
               >
-                Catálogo Oficial ({SPECIALTIES_CATALOG.length})
+                Catálogo Oficial ({activeCatalog.length})
               </button>
               <button
                 type="button"
@@ -718,10 +738,10 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
 
                           <button
                             type="button"
-                            disabled={isMaxed}
+                            disabled={isMaxed || isAtTalentCap}
                             onClick={() => handleAddFromCatalog(item)}
                             className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                              isMaxed
+                              isMaxed || isAtTalentCap
                                 ? 'cursor-not-allowed border border-parchment-300 bg-parchment-100 text-stone-400'
                                 : 'bg-argus-900 text-white shadow-sm hover:bg-argus-800'
                             }`}
@@ -731,6 +751,8 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                                 <Check className="h-3.5 w-3.5" />
                                 <span>Adicionada</span>
                               </>
+                            ) : isAtTalentCap ? (
+                              <span>Limite ({talents.length}/{maxTalentsLimit})</span>
                             ) : (
                               <>
                                 <Plus className="h-3.5 w-3.5 text-brass-400" />
