@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
 import { campaignConfig, type AttributeKey } from './config/campaignConfig';
+import { AgentHub } from './components/AgentHub';
 import { AtributosTab } from './components/AtributosTab';
 import { CampaignHome } from './components/CampaignHome';
 import { CampaignLobby } from './components/CampaignLobby';
 import { CharacterHub } from './components/CharacterHub';
+import { GmTablesTab } from './components/GmTablesTab';
+import { InvestigatorPicker } from './components/InvestigatorPicker';
+import { InventarioTab } from './components/InventarioTab';
+import { PendingGrantsModal } from './components/PendingGrantsModal';
+import {
+  MasterWorkspace,
+  type MasterSection,
+} from './components/MasterWorkspace';
 import { EquipamentoTab } from './components/EquipamentoTab';
 import { EspecialidadesTab } from './components/EspecialidadesTab';
 import { FichaTab } from './components/FichaTab';
@@ -19,31 +28,63 @@ import { TopNavbar } from './components/TopNavbar';
 import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
 import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
 import {
+  claimCharacter,
   createCampaign,
+  acceptPendingGrant,
+  createCampaignCharacter,
   createCatalogItem,
   createCharacter,
+  deleteCampaignCharacter,
   deleteCharacter,
+  dismissPendingGrant,
   fetchCampaign,
-  fetchCampaignByCode,
+  fetchCampaignCharacter,
+  fetchCampaignCharacters,
   fetchCampaignMap,
   fetchCampaigns,
   fetchCatalog,
   fetchCharacters,
   fetchMyCampaignNote,
+  fetchPendingGrants,
   getSessionId,
   getStoredDisplayName,
+  heartbeatCampaignSession,
   joinCampaign,
   leaveCampaign,
+  releaseCampaignSession,
+  requestGmAccess,
   saveCampaignMap,
+  sendPendingGrants,
   saveMyCampaignNote,
   setActiveCampaignContext,
   setStoredDisplayName,
   startCampaign,
   subscribeToCampaignEvents,
+  updateCampaignCharacter,
   updateCharacter,
   updateMyCampaignMember,
 } from './services/api';
-import type { Campaign, CampaignRole } from './types/campaign';
+import {
+  cacheAgents,
+  clearGmToken,
+  getActiveAgentId,
+  getLastCampaignId,
+  readCachedAgents,
+  setActiveAgentId,
+  setLastCampaignId,
+} from './utils/session';
+import {
+  deleteLocalDraft,
+  isLocalDraftId,
+  loadLocalDrafts,
+  saveLocalDraft,
+} from './utils/localCatalog';
+import type {
+  Campaign,
+  CampaignRole,
+  PendingGrant,
+  SendGrantRequest,
+} from './types/campaign';
 import type {
   AcquiredTalent,
   CatalogTalent,
@@ -73,6 +114,7 @@ interface ToastState {
 
 type AppViewMode =
   | 'campaigns'
+  | 'agents'
   | 'lobby'
   | 'hub'
   | 'onboarding'
@@ -103,6 +145,10 @@ const TAB_HEADER_COPY: Record<
     eyebrow: `Suprimentos & Carga • ${campaignConfig.ERA}`,
     title: 'Equipamento',
   },
+  inventario: {
+    eyebrow: `Posse do Agente • ${campaignConfig.ERA}`,
+    title: 'Inventário',
+  },
   identidade: {
     eyebrow: `Dossiê Investigativo • ${campaignConfig.ERA}`,
     title: 'Identidade do Agente',
@@ -110,6 +156,10 @@ const TAB_HEADER_COPY: Record<
   mapa: {
     eyebrow: `Visão do Mestre (VTT) • ${campaignConfig.ERA}`,
     title: 'Mapa Tático',
+  },
+  gm: {
+    eyebrow: `Visão do Mestre (VTT) • ${campaignConfig.ERA}`,
+    title: 'Mesa do Mestre',
   },
 };
 
@@ -129,6 +179,39 @@ export function App() {
     useState<CatalogTalent[]>(SPECIALTIES_CATALOG);
   const [isLoadingHub, setIsLoadingHub] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
+
+  // Agentes (pré-lobby), agente ativo neste navegador e entrada em campanha
+  const [activeAgentId, setActiveAgentIdState] = useState<string | null>(() =>
+    getActiveAgentId()
+  );
+  const [pendingCampaign, setPendingCampaign] = useState<Campaign | null>(null);
+  const [onboardingOrigin, setOnboardingOrigin] = useState<
+    'hub' | 'agents' | 'campaign-picker' | 'master-character' | 'master-npc'
+  >('hub');
+  /** Instâncias de personagem da campanha ativa (cópias por snapshot). */
+  const [campaignChars, setCampaignChars] = useState<CharacterSheetState[]>([]);
+  const [isLoadingCampaignChars, setIsLoadingCampaignChars] = useState(false);
+  const [pickerBusyKey, setPickerBusyKey] = useState<string | null>(null);
+  /** Seção ativa do menu principal do Mestre: Personagens ou Mapa Tático. */
+  const [masterSection, setMasterSection] = useState<MasterSection>('characters');
+  /** Fila de pendências/recompensas (pending_grants) da campanha ativa. */
+  const [pendingGrants, setPendingGrants] = useState<PendingGrant[]>([]);
+  const [grantBusyId, setGrantBusyId] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<string | null>(null);
+  const [hiddenGrantIds, setHiddenGrantIds] = useState<string[]>([]);
+  const [usingLocalAgentCache, setUsingLocalAgentCache] = useState<boolean>(false);
+  const [agentActionError, setAgentActionError] = useState<string | null>(null);
+  const [busyAgentId, setBusyAgentId] = useState<string | null>(null);
+  /** Rascunhos locais do catálogo de Personagens (localStorage). */
+  const [localDrafts, setLocalDrafts] = useState<CharacterSheetState[]>(() =>
+    loadLocalDrafts()
+  );
+  /** Origem da ficha aberta na tela 'sheet': catálogo global ou campanha. */
+  const [sheetContext, setSheetContext] = useState<'catalog' | 'campaign'>(
+    'campaign'
+  );
+  /** Incrementado pelo SSE quando NPCs/anotações do Mestre mudam. */
+  const [gmRefreshTick, setGmRefreshTick] = useState<number>(0);
 
   const [sheet, setSheet] = useState<CharacterSheetState>(() =>
     createInitialSheetState()
@@ -171,6 +254,31 @@ export function App() {
     setStoredDisplayName(name);
   }, []);
 
+  const loadCampaignCharacters = useCallback(async (campaignId: string) => {
+    setIsLoadingCampaignChars(true);
+    try {
+      const list = await fetchCampaignCharacters(campaignId);
+      setCampaignChars(list);
+    } catch (err) {
+      setAgentActionError(
+        err instanceof Error
+          ? err.message
+          : 'Falha ao carregar investigadores da campanha.'
+      );
+    } finally {
+      setIsLoadingCampaignChars(false);
+    }
+  }, []);
+
+  const loadGrants = useCallback(async (campaignId: string) => {
+    try {
+      const list = await fetchPendingGrants(campaignId);
+      setPendingGrants(list);
+    } catch {
+      // offline ou sem acesso: mantém a lista atual
+    }
+  }, []);
+
   const loadInitialData = useCallback(async () => {
     setIsLoadingCampaigns(true);
     setApiError(null);
@@ -200,12 +308,22 @@ export function App() {
         fetchCatalog(),
       ]);
       setCharacters(charsRes);
+      cacheAgents(charsRes);
+      setUsingLocalAgentCache(false);
+      setLocalDrafts(loadLocalDrafts());
       if (catRes.items.length > 0) setCatalogItems(catRes.items);
       if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
     } catch (err) {
       setApiError(
         err instanceof Error ? err.message : 'Servidor backend indisponível.'
       );
+      // Fallback de reconexão rápida: usa o cache local de Agentes se existir
+      const cached = readCachedAgents<CharacterSheetState>();
+      setCharacters((prev) => {
+        if (prev.length > 0 || cached.length === 0) return prev;
+        setUsingLocalAgentCache(true);
+        return cached;
+      });
     } finally {
       setIsLoadingHub(false);
     }
@@ -220,6 +338,8 @@ export function App() {
     if (!activeCampaign?.id) return;
     const campaignId = activeCampaign.id;
     const mySessionId = getSessionId();
+    // Lembra a última mesa aberta para retomar ao reabrir o navegador
+    setLastCampaignId(campaignId);
 
     const attachMyMember = (camp: Campaign): Campaign => ({
       ...camp,
@@ -260,6 +380,9 @@ export function App() {
         setCharacters((prev) =>
           prev.map((c) => (c.id === characterId ? character : c))
         );
+        setCampaignChars((prev) =>
+          prev.map((c) => (c.id === characterId ? character : c))
+        );
         setSheet((prev) => {
           if (prev.id === characterId) {
             skipNextAutoSaveRef.current = true;
@@ -269,10 +392,36 @@ export function App() {
           return prev;
         });
       },
+      onCharactersUpdated: () => {
+        void loadCampaignCharacters(campaignId);
+      },
+      onGrantsUpdated: () => {
+        void loadGrants(campaignId);
+      },
+      onGmUpdated: () => {
+        setGmRefreshTick((tick) => tick + 1);
+      },
     });
 
     return () => unsubscribe();
-  }, [activeCampaign?.id, loadMapState, showToast]);
+  }, [
+    activeCampaign?.id,
+    loadMapState,
+    showToast,
+    loadCampaignCharacters,
+    loadGrants,
+  ]);
+
+  // Carrega as pendências ao entrar numa campanha (e limpa ao sair)
+  useEffect(() => {
+    setGrantError(null);
+    setHiddenGrantIds([]);
+    if (!activeCampaign?.id) {
+      setPendingGrants([]);
+      return;
+    }
+    void loadGrants(activeCampaign.id);
+  }, [activeCampaign?.id, loadGrants]);
 
   // Auto-save debounced da Ficha no PostgreSQL (tanto na ficha completa do Mestre quanto no Floating Dock do Jogador)
   useEffect(() => {
@@ -290,8 +439,34 @@ export function App() {
     if (serialized === lastSavedJsonRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      const sheetId = sheet.id!;
       try {
-        const updated = await updateCharacter(sheet.id!, sheet);
+        // Rascunho local do catálogo: salva só no localStorage
+        if (isLocalDraftId(sheetId)) {
+          const saved = saveLocalDraft(sheet);
+          lastSavedJsonRef.current = serialized;
+          setLocalDrafts((prev) => [
+            saved,
+            ...prev.filter((d) => d.id !== saved.id),
+          ]);
+          return;
+        }
+
+        // Campanha: salva na instância própria (não toca no catálogo)
+        if (sheetContext === 'campaign' && activeCampaign?.id) {
+          const updated = await updateCampaignCharacter(
+            activeCampaign.id,
+            sheetId,
+            sheet
+          );
+          lastSavedJsonRef.current = serialized;
+          setCampaignChars((prev) =>
+            prev.map((c) => (c.id === updated.id ? updated : c))
+          );
+          return;
+        }
+
+        const updated = await updateCharacter(sheetId, sheet);
         lastSavedJsonRef.current = serialized;
         setCharacters((prev) =>
           prev.map((c) => (c.id === updated.id ? updated : c))
@@ -307,7 +482,7 @@ export function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [sheet, viewMode, showToast]);
+  }, [sheet, viewMode, showToast, sheetContext, activeCampaign?.id]);
 
   // Auto-save debounced do Mapa Tático (exclusivo do MASTER)
   useEffect(() => {
@@ -420,39 +595,216 @@ export function App() {
     joinAs: CampaignRole;
   }) => {
     const created = await createCampaign(payload);
+    if (payload.joinAs === 'PLAYER') {
+      setActiveCampaign(null);
+      openInvestigatorPicker(created);
+      showToast(
+        `Sala "${created.name}" criada! Escolha seu investigador para entrar.`,
+        'success'
+      );
+      return;
+    }
     setActiveCampaignContext(created.id);
     setActiveCampaign(created);
     await syncMapFromCampaign(created.id);
+    void loadCampaignCharacters(created.id);
     setViewMode('lobby');
-    showToast(`Sala "${created.name}" criada! Código: ${created.code}`, 'success');
+    showToast(`Sala "${created.name}" criada!`, 'success');
   };
 
-  const handleJoinCampaignByCode = async (code: string, name: string) => {
-    const found = await fetchCampaignByCode(code);
-    const joined = await joinCampaign(found.id, {
-      displayName: name,
-      role: 'PLAYER',
-    });
-    setActiveCampaignContext(joined.id);
-    setActiveCampaign(joined);
-    await syncMapFromCampaign(joined.id);
+  /** Abre a área Personagens do menu inicial (catálogo, sem campanha). */
+  const handleOpenAgents = useCallback(() => {
+    setPendingCampaign(null);
+    setAgentActionError(null);
+    setViewMode('agents');
+    void loadHubData();
+  }, [loadHubData]);
+
+  /**
+   * Abre a escolha de investigador dentro da campanha (Lobby / pré-lobby):
+   * vinculados à campanha, + Novo Investigador e Importar do catálogo.
+   */
+  const openInvestigatorPicker = (camp: Campaign) => {
+    setActiveCampaignContext(camp.id);
+    setPendingCampaign(camp);
+    setAgentActionError(null);
+    setViewMode('agents');
+    void loadHubData();
+    void loadCampaignCharacters(camp.id);
+  };
+
+  const handleAgentsBack = () => {
+    setAgentActionError(null);
+    if (activeCampaign && pendingCampaign?.id === activeCampaign.id) {
+      setPendingCampaign(null);
+      setViewMode('lobby');
+      return;
+    }
+    if (!activeCampaign) setActiveCampaignContext(null);
+    setPendingCampaign(null);
+    setViewMode('campaigns');
+  };
+
+  /**
+   * Seleciona um personagem do catálogo global (área Personagens). Assume a
+   * posse neste navegador e guarda o Agente ativo no localStorage.
+   */
+  const handleSelectAgent = async (agent: CharacterSheetState) => {
+    const agentId = agent.id;
+    if (!agentId) return;
+    setAgentActionError(null);
+    setBusyAgentId(agentId);
+    try {
+      const claimed = await claimCharacter(agentId);
+      const claimedId = claimed.id ?? agentId;
+      setActiveAgentId(claimedId);
+      setActiveAgentIdState(claimedId);
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === claimedId ? claimed : c))
+      );
+      showToast(
+        `Agente ${getFullName(claimed.identity.firstName, claimed.identity.lastName)} selecionado.`,
+        'success'
+      );
+    } catch (err) {
+      setAgentActionError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível selecionar o Agente.'
+      );
+    } finally {
+      setBusyAgentId(null);
+    }
+  };
+
+  /** Entra no Lobby com uma instância (cópia da campanha) de investigador. */
+  const enterLobbyWithInstance = async (
+    camp: Campaign,
+    instance: CharacterSheetState,
+    busyKey: string | null
+  ) => {
+    if (!instance.id) return;
+    setAgentActionError(null);
+    if (busyKey) setPickerBusyKey(busyKey);
+    try {
+      // O backend revalida a trava: bloqueia se outro dispositivo/aba detém a instância
+      const joined = await joinCampaign(camp.id, {
+        displayName: displayName.trim() || undefined,
+        campaignCharacterId: instance.id,
+      });
+      setActiveCampaignContext(joined.id);
+      setActiveCampaign(joined);
+      await syncMapFromCampaign(joined.id);
+      void loadCampaignCharacters(joined.id);
+      setPendingCampaign(null);
+      setViewMode('lobby');
+      showToast(
+        `Você entrou no Lobby como ${getFullName(instance.identity.firstName, instance.identity.lastName)}.`,
+        'success'
+      );
+    } catch (err) {
+      setAgentActionError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível entrar no Lobby.'
+      );
+    } finally {
+      setPickerBusyKey(null);
+    }
+  };
+
+  /** Escolhe um investigador já vinculado à campanha. */
+  const handlePickCampaignInvestigator = async (
+    instance: CharacterSheetState
+  ) => {
+    const camp = pendingCampaign ?? activeCampaign;
+    if (!camp || !instance.id) return;
+    await enterLobbyWithInstance(camp, instance, `pick:${instance.id}`);
+  };
+
+  /**
+   * Importa um personagem do catálogo: cria uma instância própria da campanha
+   * (cópia por snapshot) e entra no Lobby com ela.
+   */
+  const handleImportCatalogToCampaign = async (
+    catalogChar: CharacterSheetState
+  ) => {
+    const camp = pendingCampaign ?? activeCampaign;
+    if (!camp || !catalogChar.id) return;
+    setAgentActionError(null);
+    setPickerBusyKey(`import:${catalogChar.id}`);
+    try {
+      const created = isLocalDraftId(catalogChar.id)
+        ? await createCampaignCharacter(camp.id, { snapshot: catalogChar })
+        : await createCampaignCharacter(camp.id, {
+            sourceCharacterId: catalogChar.id,
+          });
+      setCampaignChars((prev) => [...prev, created]);
+      await enterLobbyWithInstance(camp, created, null);
+    } catch (err) {
+      setAgentActionError(
+        err instanceof Error
+          ? err.message
+          : 'Falha ao importar personagem do catálogo.'
+      );
+      setPickerBusyKey(null);
+    }
+  };
+
+  /** Valida a chave/PIN do Mestre no backend e libera o cargo imediatamente. */
+  const handleRequestGmAccess = async (campaign: Campaign, pass: string) => {
+    const updated = await requestGmAccess(campaign.id, pass);
+    setActiveCampaignContext(updated.id);
+    setActiveCampaign(updated);
+    await syncMapFromCampaign(updated.id);
+    void loadCampaignCharacters(updated.id);
+    setPendingCampaign(null);
     setViewMode('lobby');
+    showToast('Acesso de Mestre liberado neste dispositivo.', 'success');
+  };
+
+  /** Troca o investigador vinculado ao assento do jogador. */
+  const handleChangeAgent = () => {
+    if (!activeCampaign) return;
+    openInvestigatorPicker(activeCampaign);
   };
 
   const handleEnterExistingCampaign = async (camp: Campaign) => {
-    let resolved = camp;
-    if (!camp.currentMember) {
-      resolved = await joinCampaign(camp.id, {
-        displayName: displayName.trim() || 'Investigador Argus',
-        role: camp.playerCount < 7 ? 'PLAYER' : 'MASTER',
-      });
-    } else {
-      resolved = await fetchCampaign(camp.id);
+    setActiveCampaignContext(camp.id);
+    const mySessionId = getSessionId();
+    const myMember =
+      camp.currentMember ??
+      camp.members.find((m) => m.sessionId === mySessionId) ??
+      null;
+
+    if (!myMember) {
+      openInvestigatorPicker(camp);
+      return;
     }
-    setActiveCampaignContext(resolved.id);
+    if (myMember.role === 'PLAYER' && !myMember.campaignCharacterId) {
+      openInvestigatorPicker(camp);
+      return;
+    }
+
+    // Revalida a trava de sessão no servidor: se outro dispositivo/aba detém o
+    // investigador, o backend responde 409 e o erro sobe para a lista.
+    const resolved = await joinCampaign(camp.id, {
+      displayName: displayName.trim() || undefined,
+      campaignCharacterId: myMember.campaignCharacterId ?? undefined,
+    });
     setActiveCampaign(resolved);
     await syncMapFromCampaign(resolved.id);
+    void loadCampaignCharacters(resolved.id);
     setViewMode('lobby');
+  };
+
+  /** Entrada pela lista de Campanhas: com vínculo vai ao Lobby; sem vínculo escolhe o investigador. */
+  const handleEnterCampaignFromHome = async (camp: Campaign) => {
+    if (camp.myMembership || camp.currentMember) {
+      await handleEnterExistingCampaign(camp);
+      return;
+    }
+    openInvestigatorPicker(camp);
   };
 
   const handleSwitchLobbySlot = async (
@@ -491,43 +843,139 @@ export function App() {
   const handleLeaveLobby = async () => {
     if (activeCampaign) {
       try {
+        await releaseCampaignSession(activeCampaign.id);
         await leaveCampaign(activeCampaign.id);
       } catch {
         // ignore
       }
+      // Saiu explicitamente: o token de Mestre deste navegador deixa de valer
+      clearGmToken(activeCampaign.id);
     }
     setActiveCampaignContext(null);
     setActiveCampaign(null);
+    setLastCampaignId(null);
     setViewMode('campaigns');
     void loadInitialData();
   };
 
+  // Heartbeat da trava de sessão do Agente (a cada 20s) + liberação ao fechar a aba.
+  // Se outro dispositivo/aba assumir o Agente, o servidor responde e esta aba sai.
+  useEffect(() => {
+    if (!activeCampaign?.id || !currentMember) return;
+    if (currentMember.role !== 'PLAYER') return;
+    if (viewMode !== 'lobby' && viewMode !== 'player-map') return;
+
+    const campaignId = activeCampaign.id;
+    let stopped = false;
+
+    const beat = async () => {
+      try {
+        await heartbeatCampaignSession(campaignId);
+      } catch (err) {
+        if (stopped) return;
+        const message =
+          err instanceof Error ? err.message : 'Sessão encerrada.';
+        if (
+          message.includes('outro dispositivo') ||
+          message.includes('não está mais ativa')
+        ) {
+          stopped = true;
+          setActiveAgentId(null);
+          setActiveCampaignContext(null);
+          setActiveCampaign(null);
+          setLastCampaignId(null);
+          setViewMode('campaigns');
+          showToast(message, 'info');
+          void loadInitialData();
+        }
+      }
+    };
+
+    void beat();
+    const timer = window.setInterval(() => {
+      if (!stopped) void beat();
+    }, 20_000);
+
+    const onPageHide = () => {
+      // Libera o slot imediatamente ao fechar/recarregar a aba (reconecta ao abrir)
+      window.setTimeout(() => void releaseCampaignSession(campaignId), 0);
+    };
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [
+    activeCampaign?.id,
+    currentMember,
+    viewMode,
+    showToast,
+    loadInitialData,
+  ]);
+
+  // Ao reabrir o app, retoma automaticamente a última campanha da qual o usuário participa
+  const autoResumeAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (autoResumeAttemptedRef.current) return;
+    if (isLoadingCampaigns || apiError) return;
+    autoResumeAttemptedRef.current = true;
+    if (viewMode !== 'campaigns') return;
+
+    const lastId = getLastCampaignId();
+    if (!lastId) return;
+
+    const target = campaigns.find((c) => c.id === lastId);
+    if (!target || !(target.myMembership || target.currentMember)) {
+      setLastCampaignId(null);
+      return;
+    }
+
+    void handleEnterExistingCampaign(target).catch(() => {
+      // Se falhar, o usuário permanece na lista de campanhas
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaigns, isLoadingCampaigns, apiError, viewMode]);
+
   const handleStartOrEnterTable = async () => {
     if (!activeCampaign || !currentMember) return;
 
-    let campaignState = activeCampaign;
-    if (currentMember.role === 'MASTER' && activeCampaign.status === 'LOBBY') {
-      campaignState = await startCampaign(activeCampaign.id);
-      setActiveCampaign(campaignState);
+    if (currentMember.role === 'MASTER') {
+      let campaignState = activeCampaign;
+      if (activeCampaign.status === 'LOBBY') {
+        campaignState = await startCampaign(activeCampaign.id);
+        setActiveCampaign(campaignState);
+      }
+      await Promise.all([
+        loadHubData(campaignState.id),
+        loadCampaignCharacters(campaignState.id),
+        syncMapFromCampaign(campaignState.id),
+      ]);
+      setMasterSection('characters');
+      setViewMode('hub');
+      return;
     }
 
-    await Promise.all([
-      loadHubData(campaignState.id),
-      syncMapFromCampaign(campaignState.id),
-    ]);
+    // Jogador entra direto com o investigador (instância) vinculado ao assento
+    if (!currentMember.campaignCharacterId) {
+      openInvestigatorPicker(activeCampaign);
+      return;
+    }
 
-    setViewMode('hub');
+    const agent = await fetchCampaignCharacter(
+      activeCampaign.id,
+      currentMember.campaignCharacterId
+    );
+    await enterPlayerMapWithCharacter(agent);
+    showToast(
+      `Conectado ao Mapa Tático como ${getFullName(agent.identity.firstName, agent.identity.lastName)}.`,
+      'success'
+    );
   };
 
   const enterPlayerMapWithCharacter = async (selected: CharacterSheetState) => {
     if (!activeCampaign) return;
-
-    if (selected.id) {
-      const updatedCamp = await updateMyCampaignMember(activeCampaign.id, {
-        characterId: selected.id,
-      });
-      setActiveCampaign(updatedCamp);
-    }
 
     await syncMapFromCampaign(activeCampaign.id);
 
@@ -542,6 +990,7 @@ export function App() {
       setPlayerNote('');
     }
 
+    setSheetContext('campaign');
     skipNextAutoSaveRef.current = true;
     setSheet(selected);
     setOverloadAlert(null);
@@ -568,6 +1017,11 @@ export function App() {
       return;
     }
 
+    // Instância da campanha → salva na cópia da campanha; catálogo → no catálogo
+    const isCampaignInstance = campaignChars.some(
+      (c) => c.id === selected.id
+    );
+    setSheetContext(isCampaignInstance ? 'campaign' : 'catalog');
     skipNextAutoSaveRef.current = true;
     setSheet(selected);
     setActiveTab('ficha');
@@ -578,12 +1032,34 @@ export function App() {
   };
 
   const handleReturnToHub = async () => {
+    // Ficha aberta pelo catálogo de Personagens: volta para a área Personagens
+    if (sheetContext === 'catalog') {
+      setViewMode('agents');
+      void loadHubData();
+      return;
+    }
+    // Jogador: voltar à seleção de Agentes (troca de Agente no Lobby)
+    if (currentRole === 'PLAYER' && activeCampaign) {
+      handleChangeAgent();
+      return;
+    }
+    // Ficha de instância da campanha: o auto-save já persiste no backend
+    if (sheetContext === 'campaign' && activeCampaign) {
+      setViewMode('hub');
+      void loadCampaignCharacters(activeCampaign.id);
+      return;
+    }
     if (sheet.id) {
       try {
-        const synced = await updateCharacter(sheet.id, sheet);
-        setCharacters((prev) =>
-          prev.map((c) => (c.id === synced.id ? synced : c))
-        );
+        if (isLocalDraftId(sheet.id)) {
+          const saved = saveLocalDraft(sheet);
+          setLocalDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+        } else {
+          const synced = await updateCharacter(sheet.id, sheet);
+          setCharacters((prev) =>
+            prev.map((c) => (c.id === synced.id ? synced : c))
+          );
+        }
       } catch {
         // Mantém estado atual caso offline
       }
@@ -612,24 +1088,160 @@ export function App() {
   };
 
   const handleDeleteCharacter = async (id: string) => {
-    await deleteCharacter(id);
-    setCharacters((prev) => prev.filter((c) => c.id !== id));
+    if (isLocalDraftId(id)) {
+      deleteLocalDraft(id);
+      setLocalDrafts((prev) => prev.filter((d) => d.id !== id));
+    } else {
+      await deleteCharacter(id);
+      setCharacters((prev) => prev.filter((c) => c.id !== id));
+    }
+    if (activeAgentId === id) {
+      setActiveAgentId(null);
+      setActiveAgentIdState(null);
+    }
     showToast('Investigador removido do arquivo da Agência.', 'info');
   };
 
-  const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
-    const created = await createCharacter(newSheet);
-    setCharacters((prev) => [created, ...prev]);
+  /** Remove uma instância de personagem da campanha (apenas Mestre). */
+  const handleDeleteCampaignCharacter = async (id: string) => {
+    if (!activeCampaign) return;
+    await deleteCampaignCharacter(activeCampaign.id, id);
+    setCampaignChars((prev) => prev.filter((c) => c.id !== id));
+    showToast('Personagem removido da campanha.', 'info');
+  };
 
-    if (currentRole === 'PLAYER' && activeCampaign) {
-      await enterPlayerMapWithCharacter(created);
+  /** Abre a ficha no catálogo (Personagens) para edição completa. */
+  const handleEditCatalogCharacter = (char: CharacterSheetState) => {
+    setSheetContext('catalog');
+    skipNextAutoSaveRef.current = true;
+    lastSavedJsonRef.current = JSON.stringify(char);
+    setSheet(char);
+    setActiveTab('ficha');
+    setIdentitySubTab('identificacao');
+    setIdentityBannerDismissed(false);
+    setOverloadAlert(null);
+    setViewMode('sheet');
+  };
+
+  /** Envia um rascunho local do catálogo para o backend. */
+  const handlePublishDraft = async (draft: CharacterSheetState) => {
+    if (!draft.id) return;
+    setBusyAgentId(draft.id);
+    try {
+      const { id: _localId, ...payload } = draft;
+      const created = await createCharacter(payload as CharacterSheetState);
+      deleteLocalDraft(draft.id);
+      setLocalDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+      setCharacters((prev) => [created, ...prev]);
+      showToast('Rascunho enviado ao servidor.', 'success');
+    } catch (err) {
       showToast(
-        `${getFullName(created.identity.firstName, created.identity.lastName)} criado e vinculado ao Mapa Tático.`,
-        'success'
+        err instanceof Error ? err.message : 'Falha ao enviar rascunho ao servidor.',
+        'info'
       );
+    } finally {
+      setBusyAgentId(null);
+    }
+  };
+
+  const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
+    const createdFullName = getFullName(
+      newSheet.identity.firstName,
+      newSheet.identity.lastName
+    );
+
+    // Criação a partir da área Personagens (catálogo), sem campanha pendente:
+    // salva no backend se possível; caso contrário, vira rascunho local.
+    if (onboardingOrigin === 'agents' && !pendingCampaign) {
+      try {
+        const created = await createCharacter(newSheet);
+        setCharacters((prev) => [created, ...prev]);
+        showToast(`Personagem ${createdFullName} salvo no catálogo.`, 'success');
+      } catch {
+        const draft = saveLocalDraft(newSheet);
+        setLocalDrafts((prev) => [draft, ...prev.filter((d) => d.id !== draft.id)]);
+        showToast(
+          `Backend indisponível: "${createdFullName}" salvo como rascunho local.`,
+          'info'
+        );
+      }
+      setOnboardingOrigin('hub');
+      setViewMode('agents');
       return;
     }
 
+    // + Novo Investigador dentro da campanha: cria a instância da campanha
+    // (cópia por snapshot) e entra no Lobby com ela.
+    if (onboardingOrigin === 'campaign-picker') {
+      const camp = pendingCampaign ?? activeCampaign;
+      setOnboardingOrigin('hub');
+      if (!camp) {
+        setViewMode('campaigns');
+        return;
+      }
+      setViewMode('agents');
+      setPickerBusyKey('__create__');
+      try {
+        const created = await createCampaignCharacter(camp.id, {
+          snapshot: newSheet,
+        });
+        setCampaignChars((prev) => [...prev, created]);
+        await enterLobbyWithInstance(camp, created, null);
+      } catch (err) {
+        setAgentActionError(
+          err instanceof Error
+            ? err.message
+            : 'Falha ao criar investigador na campanha.'
+        );
+        setPickerBusyKey(null);
+      }
+      return;
+    }
+
+    // + Criar Novo Investigador / NPC no menu do Mestre: instância da campanha
+    if (
+      (onboardingOrigin === 'hub' || onboardingOrigin === 'master-npc') &&
+      activeCampaign &&
+      currentRole === 'MASTER'
+    ) {
+      const asNpc =
+        onboardingOrigin === 'master-npc' || newSheet.isNpc === true;
+      try {
+        const created = await createCampaignCharacter(activeCampaign.id, {
+          snapshot: { ...newSheet, isNpc: asNpc },
+          isNpc: asNpc,
+        });
+        setCampaignChars((prev) => [...prev, created]);
+        setSheetContext('campaign');
+        skipNextAutoSaveRef.current = true;
+        lastSavedJsonRef.current = JSON.stringify(created);
+        setSheet(created);
+        setActiveTab('ficha');
+        setIdentitySubTab('identificacao');
+        setIdentityBannerDismissed(false);
+        setOverloadAlert(null);
+        setViewMode('sheet');
+        showToast(
+          asNpc
+            ? `NPC/Criatura ${createdFullName} criado nesta campanha.`
+            : `Investigador ${createdFullName} criado nesta campanha.`,
+          'success'
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Falha ao criar investigador na campanha.',
+          'info'
+        );
+      }
+      return;
+    }
+
+    const created = await createCharacter(newSheet);
+    setCharacters((prev) => [created, ...prev]);
+
+    setSheetContext('campaign');
     skipNextAutoSaveRef.current = true;
     setSheet(created);
     setActiveTab('ficha');
@@ -1124,6 +1736,98 @@ export function App() {
     });
   };
 
+  // =========================================================================
+  // PENDÊNCIAS / RECOMPENSAS DO MESTRE
+  // =========================================================================
+  const handleSendGrants = async (body: SendGrantRequest) => {
+    if (!activeCampaign) return;
+    const created = await sendPendingGrants(activeCampaign.id, body);
+    setPendingGrants((prev) => [...created, ...prev]);
+    showToast(
+      created.length > 1
+        ? `Recompensa enviada para ${created.length} investigadores.`
+        : 'Recompensa enviada ao jogador.',
+      'success'
+    );
+  };
+
+  const handleAcceptGrant = async (grant: PendingGrant) => {
+    if (!activeCampaign) return;
+    setGrantBusyId(grant.id);
+    setGrantError(null);
+    try {
+      const res = await acceptPendingGrant(activeCampaign.id, grant.id);
+      setPendingGrants((prev) =>
+        prev.map((g) => (g.id === grant.id ? res.grant : g))
+      );
+      setCampaignChars((prev) =>
+        prev.map((c) => (c.id === res.character.id ? res.character : c))
+      );
+      if (sheet.id === res.character.id) {
+        skipNextAutoSaveRef.current = true;
+        lastSavedJsonRef.current = JSON.stringify(res.character);
+        setSheet(res.character);
+      }
+      showToast(
+        grant.type === 'item'
+          ? 'Item adicionado ao Inventário.'
+          : grant.type === 'skill'
+            ? 'Perícia aplicada à ficha.'
+            : 'Atributo aplicado à ficha.',
+        'success'
+      );
+    } catch (err) {
+      setGrantError(
+        err instanceof Error ? err.message : 'Falha ao aceitar a pendência.'
+      );
+    } finally {
+      setGrantBusyId(null);
+    }
+  };
+
+  const handleDismissGrant = async (grant: PendingGrant) => {
+    if (!activeCampaign) return;
+    setGrantBusyId(grant.id);
+    setGrantError(null);
+    try {
+      const res = await dismissPendingGrant(activeCampaign.id, grant.id);
+      setPendingGrants((prev) =>
+        prev.map((g) => (g.id === grant.id ? res.grant : g))
+      );
+    } catch (err) {
+      setGrantError(
+        err instanceof Error ? err.message : 'Falha ao descartar a pendência.'
+      );
+    } finally {
+      setGrantBusyId(null);
+    }
+  };
+
+  const handleToggleEquipped = (itemId: string) => {
+    setSheet((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((entry) =>
+        entry.itemId === itemId
+          ? { ...entry, equipped: !entry.equipped }
+          : entry
+      ),
+      lastSavedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleRemoveInventoryItem = (itemId: string) => {
+    setSheet((prev) => ({
+      ...prev,
+      inventory: prev.inventory.flatMap((entry) => {
+        if (entry.itemId !== itemId) return [entry];
+        if (entry.quantity > 1) return [{ ...entry, quantity: entry.quantity - 1 }];
+        return [];
+      }),
+      lastSavedAt: new Date().toISOString(),
+    }));
+    showToast('Item removido do inventário.', 'info');
+  };
+
   const totalInventoryItems = useMemo(
     () => sheet.inventory.reduce((sum, entry) => sum + entry.quantity, 0),
     [sheet.inventory]
@@ -1134,6 +1838,31 @@ export function App() {
     sheet.identity.firstName,
     sheet.identity.lastName
   );
+
+  const myOpenGrants = pendingGrants.filter(
+    (g) =>
+      g.status === 'pending' &&
+      g.campaignCharacterId === currentMember?.campaignCharacterId &&
+      !hiddenGrantIds.includes(g.id)
+  );
+  const activeGrant = myOpenGrants[0] ?? null;
+  const pendingGrantsModal =
+    activeGrant &&
+    activeCampaign &&
+    currentRole === 'PLAYER' &&
+    (viewMode === 'lobby' || viewMode === 'player-map') ? (
+      <PendingGrantsModal
+        grant={activeGrant}
+        totalPending={myOpenGrants.length}
+        busy={grantBusyId === activeGrant.id}
+        error={grantError}
+        onAccept={() => void handleAcceptGrant(activeGrant)}
+        onDismiss={() => void handleDismissGrant(activeGrant)}
+        onLater={() =>
+          setHiddenGrantIds((prev) => [...prev, activeGrant.id])
+        }
+      />
+    ) : null;
 
   const toastPortal = toast ? (
     <div
@@ -1165,8 +1894,72 @@ export function App() {
           onChangeDisplayName={handleChangeDisplayName}
           onRetryConnection={() => void loadInitialData()}
           onCreateCampaign={handleCreateCampaign}
-          onJoinByCode={handleJoinCampaignByCode}
-          onEnterCampaign={handleEnterExistingCampaign}
+          onEnterCampaign={handleEnterCampaignFromHome}
+          onOpenAgents={handleOpenAgents}
+          onRequestGmAccess={handleRequestGmAccess}
+        />
+        {toastPortal}
+      </>
+    );
+  }
+
+  // Escolha de investigador dentro da campanha (Lobby / pré-lobby)
+  if (viewMode === 'agents' && pendingCampaign) {
+    const selectedInstanceId =
+      activeCampaign?.id === pendingCampaign.id
+        ? currentMember?.campaignCharacterId ?? null
+        : null;
+    return (
+      <>
+        <InvestigatorPicker
+          campaign={pendingCampaign}
+          instances={campaignChars}
+          catalog={[...localDrafts, ...characters]}
+          isLoading={isLoadingHub || isLoadingCampaignChars}
+          apiError={apiError}
+          selectedInstanceId={selectedInstanceId}
+          busyKey={pickerBusyKey}
+          actionError={agentActionError}
+          onPick={handlePickCampaignInvestigator}
+          onImport={handleImportCatalogToCampaign}
+          onCreateNew={() => {
+            setOnboardingOrigin('campaign-picker');
+            setViewMode('onboarding');
+          }}
+          onBack={handleAgentsBack}
+          onRetry={() => {
+            void loadHubData();
+            void loadCampaignCharacters(pendingCampaign.id);
+          }}
+        />
+        {toastPortal}
+      </>
+    );
+  }
+
+  // Área Personagens do menu inicial (catálogo, sem campanha)
+  if (viewMode === 'agents') {
+    return (
+      <>
+        <AgentHub
+          agents={[...localDrafts, ...characters]}
+          isLoading={isLoadingHub}
+          apiError={apiError}
+          usingLocalCache={usingLocalAgentCache}
+          activeAgentId={activeAgentId}
+          pendingCampaign={pendingCampaign}
+          busyAgentId={busyAgentId}
+          actionError={agentActionError}
+          onSelectAgent={handleSelectAgent}
+          onEditAgent={handleEditCatalogCharacter}
+          onPublishDraft={handlePublishDraft}
+          onCreateAgent={() => {
+            setOnboardingOrigin('agents');
+            setViewMode('onboarding');
+          }}
+          onDeleteAgent={handleDeleteCharacter}
+          onBack={handleAgentsBack}
+          onRetryConnection={() => void loadHubData()}
         />
         {toastPortal}
       </>
@@ -1184,7 +1977,82 @@ export function App() {
           onToggleReady={handleToggleReady}
           onStartOrEnterTable={handleStartOrEnterTable}
           onLeaveLobby={handleLeaveLobby}
+          onRequestGmAccess={(pass) =>
+            handleRequestGmAccess(activeCampaign, pass)
+          }
+          onChangeAgent={handleChangeAgent}
         />
+        {pendingGrantsModal}
+        {toastPortal}
+      </>
+    );
+  }
+
+  // Menu principal do Mestre: seções Personagens ↔ Mapa Tático (estado preservado)
+  if (viewMode === 'hub' && activeCampaign && currentRole === 'MASTER') {
+    const playableChars = campaignChars.filter((c) => !c.isNpc);
+    const npcChars = campaignChars.filter((c) => c.isNpc);
+    return (
+      <>
+        <MasterWorkspace
+          campaignName={activeCampaign.name}
+          campaignCode={activeCampaign.code}
+          section={masterSection}
+          onSectionChange={setMasterSection}
+          onReturnToLobby={() => void handleReturnToLobby()}
+          charactersCount={playableChars.length}
+          npcsCount={npcChars.length}
+          apiError={apiError}
+          grantTargets={playableChars
+            .filter((c) => Boolean(c.id))
+            .map((c) => ({
+              id: c.id!,
+              name: getFullName(c.identity.firstName, c.identity.lastName),
+            }))}
+          catalogItems={catalogItems}
+          pendingGrantsCount={
+            pendingGrants.filter((g) => g.status === 'pending').length
+          }
+          onSendGrants={handleSendGrants}
+        >
+          {masterSection === 'characters' ? (
+            <CharacterHub
+              embedded
+              characters={campaignChars}
+              isLoading={isLoadingCampaignChars}
+              apiError={apiError}
+              campaignName={activeCampaign.name}
+              campaignCode={activeCampaign.code}
+              memberRole={currentRole}
+              showNpcFilter
+              onRetryConnection={() => void loadCampaignCharacters(activeCampaign.id)}
+              onSelectCharacter={(char) => void handleSelectCharacter(char)}
+              onStartOnboarding={() => {
+                setOnboardingOrigin('hub');
+                setViewMode('onboarding');
+              }}
+              onCreateNpc={() => {
+                setOnboardingOrigin('master-npc');
+                setViewMode('onboarding');
+              }}
+              onDeleteCharacter={handleDeleteCampaignCharacter}
+            />
+          ) : (
+            <>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <TacticalMapTab engine={mapEngine} />
+              </div>
+              <div className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-parchment-300 bg-parchment-100 px-6 py-5">
+                <GmTablesTab
+                  campaignId={activeCampaign.id}
+                  campaignName={activeCampaign.name}
+                  refreshTick={gmRefreshTick}
+                  onToast={showToast}
+                />
+              </div>
+            </>
+          )}
+        </MasterWorkspace>
         {toastPortal}
       </>
     );
@@ -1205,7 +2073,10 @@ export function App() {
           }
           onRetryConnection={() => void loadHubData(activeCampaign?.id)}
           onSelectCharacter={(char) => void handleSelectCharacter(char)}
-          onStartOnboarding={() => setViewMode('onboarding')}
+          onStartOnboarding={() => {
+            setOnboardingOrigin('hub');
+            setViewMode('onboarding');
+          }}
           onDeleteCharacter={handleDeleteCharacter}
         />
         {toastPortal}
@@ -1218,7 +2089,13 @@ export function App() {
       <OnboardingWizard
         catalogItems={catalogItems}
         catalogAbilities={catalogAbilities}
-        onCancel={() => setViewMode('hub')}
+        allowNpcFlag={currentRole === 'MASTER' && Boolean(activeCampaign)}
+        initialIsNpc={onboardingOrigin === 'master-npc'}
+        onCancel={() => {
+          const origin = onboardingOrigin;
+          setOnboardingOrigin('hub');
+          setViewMode(origin === 'agents' || origin === 'campaign-picker' ? 'agents' : 'hub');
+        }}
         onComplete={handleCompleteOnboarding}
       />
     );
@@ -1270,6 +2147,7 @@ export function App() {
           </TacticalMapTab>
         </main>
 
+        {pendingGrantsModal}
         {toastPortal}
       </div>
     );
@@ -1298,6 +2176,7 @@ export function App() {
           totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
           talentsCount={sheet.talents.length}
           equipmentCount={totalInventoryItems}
+          role={currentRole}
         />
 
         <main
@@ -1307,7 +2186,7 @@ export function App() {
               : 'min-h-0 min-w-0 w-full flex-1 overflow-y-auto px-6 py-5'
           }
         >
-          {activeTab !== 'equipamento' && activeTab !== 'mapa' && (
+          {activeTab !== 'equipamento' && activeTab !== 'mapa' && activeTab !== 'gm' && (
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-brass-600">
@@ -1404,6 +2283,18 @@ export function App() {
             />
           )}
 
+          {activeTab === 'inventario' && (
+            <InventarioTab
+              inventory={sheet.inventory}
+              customEquipment={sheet.customEquipment}
+              catalogItems={catalogItems}
+              onToggleEquipped={handleToggleEquipped}
+              onRemoveItem={handleRemoveInventoryItem}
+              onAdjustQuantity={handleAdjustConsumableQty}
+              onGoToEquipment={() => setActiveTab('equipamento')}
+            />
+          )}
+
           {activeTab === 'identidade' && (
             <IdentidadeTab
               identity={sheet.identity}
@@ -1414,6 +2305,21 @@ export function App() {
           )}
 
           {activeTab === 'mapa' && <TacticalMapTab engine={mapEngine} />}
+
+          {activeTab === 'gm' &&
+            (activeCampaign && currentRole === 'MASTER' ? (
+              <GmTablesTab
+                campaignId={activeCampaign.id}
+                campaignName={activeCampaign.name}
+                refreshTick={gmRefreshTick}
+                onToast={showToast}
+              />
+            ) : (
+              <div className="rounded-2xl border border-parchment-300 bg-white p-6 text-sm text-stone-600">
+                A Mesa do Mestre está disponível apenas para quem entrou como
+                Mestre na campanha.
+              </div>
+            ))}
         </main>
       </div>
 

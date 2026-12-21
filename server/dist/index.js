@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
 import { CampaignRole, PrismaClient } from '@prisma/client';
@@ -26,11 +27,12 @@ function broadcastCampaignEvent(campaignId, event, data) {
     }
 }
 function getSessionId(req) {
-    const headerVal = req.header('x-session-id');
+    // Token persistente do cliente (localStorage); x-session-id segue aceito por compatibilidade
+    const headerVal = req.header('x-session-token') ?? req.header('x-session-id');
     if (typeof headerVal === 'string' && headerVal.trim()) {
         return headerVal.trim();
     }
-    const queryVal = req.query.sessionId;
+    const queryVal = req.query.sessionToken ?? req.query.sessionId;
     if (typeof queryVal === 'string' && queryVal.trim()) {
         return queryVal.trim();
     }
@@ -39,6 +41,159 @@ function getSessionId(req) {
 function getCampaignIdHeader(req) {
     const headerVal = req.header('x-campaign-id');
     return typeof headerVal === 'string' && headerVal.trim() ? headerVal.trim() : null;
+}
+// ============================================================================
+// CHAVE DO MESTRE (PIN), GM TOKEN E TRAVA DE SESSÃO ÚNICA POR AGENTE
+// ============================================================================
+const DEFAULT_GM_PASS = 'Mestre';
+/** Sem heartbeat por 45s, a trava do agente expira e libera o slot. */
+const SESSION_LOCK_TTL_MS = 45_000;
+function hashGmPass(pass) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(pass, salt, 64).toString('hex');
+    return `scrypt$${salt}$${derived}`;
+}
+function verifyGmPass(pass, storedHash) {
+    const raw = typeof pass === 'string' ? pass : '';
+    if (storedHash && storedHash.startsWith('scrypt$')) {
+        const parts = storedHash.split('$');
+        const salt = parts[1];
+        const expectedHex = parts[2];
+        if (!salt || !expectedHex)
+            return false;
+        const expected = Buffer.from(expectedHex, 'hex');
+        if (expected.length === 0)
+            return false;
+        const actual = crypto.scryptSync(raw, salt, expected.length);
+        return (actual.length === expected.length &&
+            crypto.timingSafeEqual(actual, expected));
+    }
+    // Campanhas antigas sem hash salvo: aceita a chave padrão de testes
+    const a = crypto.createHash('sha256').update(raw).digest();
+    const b = crypto.createHash('sha256').update(DEFAULT_GM_PASS).digest();
+    return crypto.timingSafeEqual(a, b);
+}
+function hashGmToken(token) {
+    return crypto.createHash('sha256').update(token).digest('hex');
+}
+function getGmToken(req) {
+    const raw = req.header('x-gm-token');
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+function hasValidGmToken(campaign, req) {
+    const raw = getGmToken(req);
+    if (!raw || !campaign.gmTokenHash)
+        return false;
+    const a = crypto.createHash('sha256').update(raw).digest();
+    const b = Buffer.from(campaign.gmTokenHash, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+/** Identificador do cliente = token do dispositivo + aba (header x-client-id). */
+function getClientId(req) {
+    const raw = req.header('x-client-id');
+    if (typeof raw === 'string' && raw.trim())
+        return raw.trim();
+    return getSessionId(req);
+}
+/** Mestre autenticado: por gm_token válido ou por membro MASTER da sessão. */
+async function isCampaignMaster(campaignId, req) {
+    const campaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { gmTokenHash: true },
+    });
+    if (!campaign)
+        return false;
+    if (hasValidGmToken(campaign, req))
+        return true;
+    const sessionId = getSessionId(req);
+    if (!sessionId)
+        return false;
+    const member = await prisma.campaignMember.findUnique({
+        where: { campaignId_sessionId: { campaignId, sessionId } },
+        select: { role: true },
+    });
+    return member?.role === CampaignRole.MASTER;
+}
+/**
+ * Garante a trava de sessão única (campanha + agente).
+ * Bloqueia outro dispositivo/aba com trava ativa; permite retomar a própria.
+ */
+async function acquireAgentLock(tx, params) {
+    const now = new Date();
+    const existing = await tx.campaignSession.findUnique({
+        where: {
+            campaignId_campaignCharacterId: {
+                campaignId: params.campaignId,
+                campaignCharacterId: params.campaignCharacterId,
+            },
+        },
+    });
+    if (existing &&
+        existing.expiresAt.getTime() > now.getTime() &&
+        existing.clientId !== params.clientId) {
+        return { ok: false, lockedByOther: true };
+    }
+    const data = {
+        memberId: params.memberId,
+        sessionToken: params.sessionId,
+        clientId: params.clientId,
+        lastHeartbeatAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_LOCK_TTL_MS),
+    };
+    await tx.campaignSession.upsert({
+        where: {
+            campaignId_campaignCharacterId: {
+                campaignId: params.campaignId,
+                campaignCharacterId: params.campaignCharacterId,
+            },
+        },
+        create: {
+            campaignId: params.campaignId,
+            campaignCharacterId: params.campaignCharacterId,
+            ...data,
+        },
+        update: data,
+    });
+    return { ok: true };
+}
+/** Nome completo em cache da instância de personagem da campanha. */
+function campaignCharacterFullName(cc) {
+    return `${cc.firstName} ${cc.lastName}`.trim() || 'Investigador';
+}
+function formatCampaignCharacterResponse(cc) {
+    const snapshot = cc.snapshotJson && typeof cc.snapshotJson === 'object'
+        ? cc.snapshotJson
+        : {};
+    return {
+        ...snapshot,
+        id: cc.id,
+        campaignId: cc.campaignId,
+        sourceCharacterId: cc.sourceCharacterId,
+        isNpc: cc.isNpc,
+        lastSavedAt: cc.updatedAt.toISOString(),
+    };
+}
+/** Campos de identidade em cache para listas e pré-visualizações. */
+function extractIdentityCaches(snapshot) {
+    const data = (snapshot && typeof snapshot === 'object'
+        ? snapshot
+        : {});
+    const identity = (data.identity && typeof data.identity === 'object'
+        ? data.identity
+        : {});
+    return {
+        firstName: String(identity.firstName ?? '').trim() || 'Sem Nome',
+        lastName: String(identity.lastName ?? '').trim(),
+        archetype: String(identity.archetype ?? '').trim() || 'Investigador',
+        portraitUrl: String(identity.portraitUrl ?? ''),
+        portraitFilter: identity.portraitFilter === 'bw' ? 'bw' : 'sepia',
+    };
+}
+/** Remove campos de instância para gravar a cópia própria da campanha. */
+function buildInstanceSnapshot(sheet) {
+    const source = (sheet && typeof sheet === 'object' ? sheet : {});
+    const { id: _id, campaignId: _campaignId, sourceCharacterId: _sourceCharacterId, isNpc: _isNpc, lastSavedAt: _lastSavedAt, ownerSessionId: _ownerSessionId, ...rest } = source;
+    return rest;
 }
 const DEFAULT_TACTICAL_MAP_JSON = {
     background: null,
@@ -89,32 +244,61 @@ const CAMPAIGN_INCLUDE = {
                     portraitFilter: true,
                 },
             },
+            campaignCharacter: {
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    archetype: true,
+                    portraitUrl: true,
+                    portraitFilter: true,
+                    isNpc: true,
+                },
+            },
         },
     },
 };
 function formatCampaignResponse(campaign, sessionId) {
-    const members = campaign.members.map((m) => ({
-        id: m.id,
-        campaignId: m.campaignId,
-        sessionId: m.sessionId,
-        displayName: m.displayName,
-        role: m.role,
-        slotIndex: m.slotIndex,
-        isReady: m.isReady,
-        characterId: m.characterId,
-        character: m.character
-            ? {
-                id: m.character.id,
-                firstName: m.character.firstName,
-                lastName: m.character.lastName,
-                archetype: m.character.archetype,
-                portraitUrl: m.character.portraitUrl,
-                portraitFilter: m.character.portraitFilter === 'bw' ? 'bw' : 'sepia',
-            }
-            : null,
-    }));
+    const members = campaign.members.map((m) => {
+        const preview = m.campaignCharacter ?? m.character;
+        return {
+            id: m.id,
+            campaignId: m.campaignId,
+            sessionId: m.sessionId,
+            displayName: m.displayName,
+            role: m.role,
+            slotIndex: m.slotIndex,
+            isReady: m.isReady,
+            characterId: m.characterId,
+            campaignCharacterId: m.campaignCharacterId,
+            isNpc: m.campaignCharacter?.isNpc ?? false,
+            character: preview
+                ? {
+                    id: preview.id,
+                    firstName: preview.firstName,
+                    lastName: preview.lastName,
+                    archetype: preview.archetype,
+                    portraitUrl: preview.portraitUrl,
+                    portraitFilter: preview.portraitFilter === 'bw' ? 'bw' : 'sepia',
+                }
+                : null,
+        };
+    });
     const currentMember = sessionId
         ? members.find((m) => m.sessionId === sessionId) ?? null
+        : null;
+    const myMembership = currentMember
+        ? {
+            role: currentMember.role,
+            slotIndex: currentMember.slotIndex,
+            isReady: currentMember.isReady,
+            displayName: currentMember.displayName,
+            characterId: currentMember.characterId,
+            campaignCharacterId: currentMember.campaignCharacterId,
+            characterName: currentMember.character
+                ? `${currentMember.character.firstName} ${currentMember.character.lastName}`.trim()
+                : null,
+        }
         : null;
     return {
         id: campaign.id,
@@ -125,6 +309,7 @@ function formatCampaignResponse(campaign, sessionId) {
         updatedAt: campaign.updatedAt.toISOString(),
         members,
         currentMember,
+        myMembership,
         masterCount: members.filter((m) => m.role === 'MASTER').length,
         playerCount: members.filter((m) => m.role === 'PLAYER').length,
     };
@@ -168,6 +353,7 @@ function formatCharacterResponse(char) {
     }
     const armorRatings = {};
     const customEquipmentMap = new Map();
+    const equippedMap = safeParseEquipped(char.equippedJson);
     const inventory = char.items.map((entry) => {
         if (entry.currentArmorRating !== null && entry.currentArmorRating !== undefined) {
             armorRatings[entry.itemId] = entry.currentArmorRating;
@@ -178,6 +364,7 @@ function formatCharacterResponse(char) {
         return {
             itemId: entry.itemId,
             quantity: entry.quantity,
+            equipped: Boolean(equippedMap[entry.itemId]),
         };
     });
     const talents = char.abilities.map((entry) => ({
@@ -348,7 +535,13 @@ app.get('/api/characters', async (req, res) => {
             const requester = sessionId
                 ? members.find((m) => m.sessionId === sessionId)
                 : undefined;
-            if (requester?.role === CampaignRole.MASTER) {
+            const campaignAuth = await prisma.campaign.findUnique({
+                where: { id: campaignId },
+                select: { gmTokenHash: true },
+            });
+            const requesterIsMaster = requester?.role === CampaignRole.MASTER ||
+                Boolean(campaignAuth && hasValidGmToken(campaignAuth, req));
+            if (requesterIsMaster) {
                 // Mestre enxerga todos os investigadores da campanha (vinculados aos jogadores) + investigadores livres
                 const linkedIds = members
                     .map((m) => m.characterId)
@@ -413,6 +606,56 @@ app.get('/api/characters/:id', async (req, res) => {
         res.status(500).json({ error: 'Falha ao buscar investigador.' });
     }
 });
+// Seleção do Agente em outro dispositivo: assume a posse do registro pelo token
+// da sessão para que a ficha e as anotações voltem a pertencer a este navegador.
+app.post('/api/characters/:id/claim', async (req, res) => {
+    try {
+        const sessionId = getSessionId(req);
+        if (!sessionId) {
+            res.status(400).json({ error: 'Token de sessão é obrigatório.' });
+            return;
+        }
+        const char = await prisma.character.findUnique({
+            where: { id: req.params.id },
+            include: CHARACTER_INCLUDE,
+        });
+        if (!char) {
+            res.status(404).json({ error: 'Agente não encontrado.' });
+            return;
+        }
+        if (char.ownerSessionId === sessionId) {
+            res.json(formatCharacterResponse(char));
+            return;
+        }
+        const updated = await prisma.character.update({
+            where: { id: char.id },
+            data: { ownerSessionId: sessionId },
+            include: CHARACTER_INCLUDE,
+        });
+        res.json(formatCharacterResponse(updated));
+    }
+    catch (error) {
+        console.error('Erro ao selecionar agente:', error);
+        res.status(500).json({ error: 'Falha ao selecionar agente.' });
+    }
+});
+function safeParseEquipped(json) {
+    try {
+        const parsed = JSON.parse(json || '{}');
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    }
+    catch {
+        return {};
+    }
+}
+function serializeEquipped(inventory) {
+    const map = {};
+    for (const entry of inventory || []) {
+        if (entry?.itemId && entry.equipped)
+            map[entry.itemId] = true;
+    }
+    return JSON.stringify(map);
+}
 function computeDerivedCaps(attrs) {
     const maxHealth = Math.max(1, Math.ceil((attrs.FOR + attrs.AGI) / 2) + 1);
     const maxSanity = Math.max(4, 10 + (attrs.INT - 4));
@@ -510,6 +753,7 @@ app.post('/api/characters', async (req, res) => {
                     darkSecret: payload.identity.darkSecret || '',
                     darkSecretHidden: payload.identity.darkSecretHidden ?? true,
                     bigDream: payload.identity.bigDream || '',
+                    equippedJson: serializeEquipped(payload.inventory),
                     ownerSessionId: sessionId ?? null,
                     skills: { create: skillEntries },
                     items: { create: itemEntries },
@@ -633,6 +877,7 @@ app.put('/api/characters/:id', async (req, res) => {
                     darkSecret: payload.identity.darkSecret ?? '',
                     darkSecretHidden: payload.identity.darkSecretHidden ?? true,
                     bigDream: payload.identity.bigDream ?? '',
+                    equippedJson: serializeEquipped(payload.inventory),
                     skills: { create: skillEntries },
                     items: { create: itemEntries },
                     abilities: { create: abilityEntries },
@@ -726,7 +971,10 @@ app.post('/api/campaigns', async (req, res) => {
         const name = String(req.body?.name || '').trim() || 'Nova Investigação Argus';
         const displayName = String(req.body?.displayName || '').trim() || 'Participante';
         const joinAs = req.body?.joinAs === 'PLAYER' ? CampaignRole.PLAYER : CampaignRole.MASTER;
-        const created = await prisma.$transaction(async (tx) => {
+        const gmPassInput = typeof req.body?.gmPass === 'string' && req.body.gmPass.trim()
+            ? req.body.gmPass.trim()
+            : DEFAULT_GM_PASS;
+        const result = await prisma.$transaction(async (tx) => {
             let code = generateCampaignCode();
             for (let attempt = 0; attempt < 5; attempt++) {
                 const exists = await tx.campaign.findUnique({ where: { code } });
@@ -734,25 +982,29 @@ app.post('/api/campaigns', async (req, res) => {
                     break;
                 code = generateCampaignCode();
             }
+            // Só o Mestre criador já entra como membro. Jogadores só entram depois
+            // de escolher/criar um investigador (instância da campanha).
+            const createMembership = Boolean(sessionId) && joinAs === CampaignRole.MASTER;
             const campaign = await tx.campaign.create({
                 data: {
                     name,
                     code,
                     status: 'LOBBY',
+                    gmPassHash: hashGmPass(gmPassInput),
                     tacticalMap: {
                         create: {
                             stateJson: DEFAULT_TACTICAL_MAP_JSON,
                             version: 1,
                         },
                     },
-                    ...(sessionId
+                    ...(createMembership && sessionId
                         ? {
                             members: {
                                 create: {
                                     sessionId,
-                                    displayName,
-                                    role: joinAs,
-                                    slotIndex: joinAs === CampaignRole.MASTER ? 0 : 1,
+                                    displayName: displayName,
+                                    role: CampaignRole.MASTER,
+                                    slotIndex: 0,
                                     isReady: false,
                                 },
                             },
@@ -761,9 +1013,9 @@ app.post('/api/campaigns', async (req, res) => {
                 },
                 include: CAMPAIGN_INCLUDE,
             });
-            return campaign;
+            return { campaign };
         });
-        res.status(201).json(formatCampaignResponse(created, sessionId));
+        res.status(201).json(formatCampaignResponse(result.campaign, sessionId));
     }
     catch (error) {
         console.error('Erro ao criar campanha:', error);
@@ -837,13 +1089,23 @@ app.post('/api/campaigns/:id/join', async (req, res) => {
     try {
         const campaignId = req.params.id;
         const sessionId = getSessionId(req);
-        if (!sessionId) {
+        const clientId = getClientId(req) || sessionId;
+        if (!sessionId || !clientId) {
             res.status(400).json({ error: 'Cabeçalho x-session-id é obrigatório.' });
             return;
         }
-        const displayName = String(req.body?.displayName || '').trim() || 'Investigador';
+        const displayName = String(req.body?.displayName || '').trim();
         const requestedRole = req.body?.role === 'MASTER' ? CampaignRole.MASTER : CampaignRole.PLAYER;
         const requestedSlot = typeof req.body?.slotIndex === 'number' ? req.body.slotIndex : undefined;
+        // Instância de personagem da campanha (cópia por snapshot). O campo legado
+        // `characterId` também é aceito como id da instância.
+        const requestedCampaignCharacterId = (typeof req.body?.campaignCharacterId === 'string' &&
+            req.body.campaignCharacterId.trim()
+            ? req.body.campaignCharacterId.trim()
+            : null) ??
+            (typeof req.body?.characterId === 'string' && req.body.characterId.trim()
+                ? req.body.characterId.trim()
+                : null);
         const result = await prisma.$transaction(async (tx) => {
             const campaign = await tx.campaign.findUnique({
                 where: { id: campaignId },
@@ -853,26 +1115,85 @@ app.post('/api/campaigns/:id/join', async (req, res) => {
                 return { errorStatus: 404, error: 'Campanha não encontrada.' };
             }
             const existing = campaign.members.find((m) => m.sessionId === sessionId);
+            // --- Já é membro: retoma o assento e revalida a trava do investigador ---
             if (existing) {
+                if (existing.role === CampaignRole.PLAYER) {
+                    const instanceId = requestedCampaignCharacterId ?? existing.campaignCharacterId;
+                    if (!instanceId) {
+                        return {
+                            errorStatus: 400,
+                            error: 'Selecione um investigador antes de entrar no lobby.',
+                        };
+                    }
+                    const instance = await tx.campaignCharacter.findFirst({
+                        where: { id: instanceId, campaignId },
+                        select: { id: true, firstName: true, lastName: true, isNpc: true },
+                    });
+                    if (!instance) {
+                        return {
+                            errorStatus: 404,
+                            error: 'Investigador não encontrado nesta campanha.',
+                        };
+                    }
+                    if (instance.isNpc) {
+                        return {
+                            errorStatus: 403,
+                            error: 'NPCs não podem ser usados como personagem de jogador.',
+                        };
+                    }
+                    const lock = await acquireAgentLock(tx, {
+                        campaignId,
+                        campaignCharacterId: instanceId,
+                        memberId: existing.id,
+                        sessionId,
+                        clientId,
+                    });
+                    if (!lock.ok) {
+                        return {
+                            errorStatus: 409,
+                            error: `O investigador "${campaignCharacterFullName(instance)}" já está em uso nesta campanha por outro dispositivo ou aba.`,
+                        };
+                    }
+                    if (existing.campaignCharacterId !== instanceId) {
+                        // Trocou de investigador: libera a trava do anterior desta aba
+                        await tx.campaignSession.deleteMany({
+                            where: {
+                                campaignId,
+                                sessionToken: sessionId,
+                                clientId,
+                                campaignCharacterId: { not: instanceId },
+                            },
+                        });
+                        await tx.campaignMember.update({
+                            where: { id: existing.id },
+                            data: {
+                                campaignCharacterId: instanceId,
+                                characterId: null,
+                                displayName: campaignCharacterFullName(instance),
+                            },
+                        });
+                    }
+                }
                 const refreshed = await tx.campaign.findUniqueOrThrow({
                     where: { id: campaignId },
                     include: CAMPAIGN_INCLUDE,
                 });
                 return { campaign: refreshed };
             }
+            // --- Novo membro ---
             if (requestedRole === CampaignRole.MASTER) {
                 const hasMaster = campaign.members.some((m) => m.role === CampaignRole.MASTER);
                 if (hasMaster) {
                     return {
                         errorStatus: 409,
-                        error: 'Esta campanha já possui um Mestre (máximo 1).',
+                        error: 'Esta campanha já possui um Mestre. Use "Entrar como Mestre" com a chave para recuperar o cargo.',
                     };
                 }
                 await tx.campaignMember.create({
                     data: {
                         campaignId,
                         sessionId,
-                        displayName,
+                        displayName: displayName || 'Mestre',
                         role: CampaignRole.MASTER,
                         slotIndex: 0,
                         isReady: false,
@@ -880,17 +1201,72 @@ app.post('/api/campaigns/:id/join', async (req, res) => {
                 });
             }
             else {
+                if (!requestedCampaignCharacterId) {
+                    return {
+                        errorStatus: 400,
+                        error: 'Selecione um investigador antes de entrar no lobby.',
+                    };
+                }
                 const players = campaign.members.filter((m) => m.role === CampaignRole.PLAYER);
-                if (players.length >= 7) {
+                const instance = await tx.campaignCharacter.findFirst({
+                    where: { id: requestedCampaignCharacterId, campaignId },
+                    select: { id: true, firstName: true, lastName: true, isNpc: true },
+                });
+                if (!instance) {
+                    return {
+                        errorStatus: 404,
+                        error: 'Investigador não encontrado nesta campanha.',
+                    };
+                }
+                if (instance.isNpc) {
+                    return {
+                        errorStatus: 403,
+                        error: 'NPCs não podem ser usados como personagem de jogador.',
+                    };
+                }
+                // O mesmo investigador ocupa no máximo um assento por campanha.
+                // Se o assento é de outra sessão: bloqueia se a trava estiver ativa;
+                // caso contrário (timeout/desconexão), assume o assento liberado.
+                const occupiedByAgent = players.find((p) => p.campaignCharacterId === requestedCampaignCharacterId &&
+                    p.sessionId !== sessionId);
+                let takeoverSlot;
+                if (occupiedByAgent) {
+                    const activeLock = await tx.campaignSession.findUnique({
+                        where: {
+                            campaignId_campaignCharacterId: {
+                                campaignId,
+                                campaignCharacterId: requestedCampaignCharacterId,
+                            },
+                        },
+                    });
+                    if (activeLock &&
+                        activeLock.expiresAt.getTime() > Date.now() &&
+                        activeLock.clientId !== clientId) {
+                        return {
+                            errorStatus: 409,
+                            error: `O investigador "${campaignCharacterFullName(instance)}" já está em uso nesta campanha por outro dispositivo ou aba.`,
+                        };
+                    }
+                    takeoverSlot = occupiedByAgent.slotIndex;
+                    await tx.campaignMember.delete({ where: { id: occupiedByAgent.id } });
+                    await tx.campaignSession.deleteMany({
+                        where: { campaignId, campaignCharacterId: requestedCampaignCharacterId },
+                    });
+                }
+                if (players.length >= 7 && takeoverSlot === undefined) {
                     return {
                         errorStatus: 409,
                         error: 'A campanha já atingiu o limite máximo de 7 jogadores.',
                     };
                 }
-                const occupiedSlots = new Set(players.map((p) => p.slotIndex));
-                let chosenSlot = requestedSlot;
+                const occupiedSlots = new Set(players
+                    .filter((p) => p.id !== occupiedByAgent?.id)
+                    .map((p) => p.slotIndex));
+                let chosenSlot = takeoverSlot ?? requestedSlot;
                 if (chosenSlot !== undefined) {
-                    if (chosenSlot < 1 || chosenSlot > 7 || occupiedSlots.has(chosenSlot)) {
+                    if (chosenSlot < 1 ||
+                        chosenSlot > 7 ||
+                        (occupiedSlots.has(chosenSlot) && chosenSlot !== takeoverSlot)) {
                         return {
                             errorStatus: 409,
                             error: 'O slot de jogador escolhido já está ocupado ou é inválido.',
@@ -911,16 +1287,30 @@ app.post('/api/campaigns/:id/join', async (req, res) => {
                         error: 'Nenhum slot de jogador disponível.',
                     };
                 }
-                await tx.campaignMember.create({
+                const created = await tx.campaignMember.create({
                     data: {
                         campaignId,
                         sessionId,
-                        displayName,
+                        displayName: campaignCharacterFullName(instance),
                         role: CampaignRole.PLAYER,
                         slotIndex: chosenSlot,
                         isReady: false,
+                        campaignCharacterId: requestedCampaignCharacterId,
                     },
                 });
+                const lock = await acquireAgentLock(tx, {
+                    campaignId,
+                    campaignCharacterId: requestedCampaignCharacterId,
+                    memberId: created.id,
+                    sessionId,
+                    clientId,
+                });
+                if (!lock.ok) {
+                    return {
+                        errorStatus: 409,
+                        error: `O investigador "${campaignCharacterFullName(instance)}" já está em uso nesta campanha por outro dispositivo ou aba.`,
+                    };
+                }
             }
             const refreshed = await tx.campaign.findUniqueOrThrow({
                 where: { id: campaignId },
@@ -939,6 +1329,713 @@ app.post('/api/campaigns/:id/join', async (req, res) => {
     catch (error) {
         console.error('Erro ao entrar na campanha:', error);
         res.status(500).json({ error: 'Falha ao entrar na campanha.' });
+    }
+});
+// ============================================================================
+// PERSONAGENS DA CAMPANHA (CÓPIA POR SNAPSHOT — campaign_characters)
+// ============================================================================
+/**
+ * Autorização de campanha: gm_token válido OU membro da campanha.
+ * Com `allowNonMember` (pré-lobby), aceita qualquer cliente com sessão
+ * identificada; nesse caso as rotas só expõem personagens jogáveis (isNpc=false).
+ */
+async function resolveCampaignAccess(campaignId, req, options) {
+    const sessionId = getSessionId(req);
+    const campaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { gmTokenHash: true },
+    });
+    if (!campaign) {
+        return { ok: false, status: 404, error: 'Campanha não encontrada.' };
+    }
+    const gmOk = hasValidGmToken(campaign, req);
+    const member = sessionId
+        ? await prisma.campaignMember.findUnique({
+            where: { campaignId_sessionId: { campaignId, sessionId } },
+        })
+        : null;
+    if (!gmOk && !member) {
+        if (options?.allowNonMember && sessionId) {
+            return { ok: true, gmOk, member: null, sessionId };
+        }
+        return {
+            ok: false,
+            status: sessionId ? 403 : 401,
+            error: 'Acesso restrito aos membros da campanha.',
+        };
+    }
+    return { ok: true, gmOk, member, sessionId };
+}
+// Lista as instâncias da campanha. O Mestre vê tudo (inclui NPCs); jogadores
+// veem apenas os investigadores jogáveis (isNpc = false).
+app.get('/api/campaigns/:id/characters', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const access = await resolveCampaignAccess(campaignId, req, {
+            allowNonMember: true,
+        });
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        const includeNpcs = isMaster && req.query.includeNpcs !== '0';
+        const rows = await prisma.campaignCharacter.findMany({
+            where: { campaignId, ...(includeNpcs ? {} : { isNpc: false }) },
+            orderBy: [{ isNpc: 'asc' }, { firstName: 'asc' }, { lastName: 'asc' }],
+        });
+        res.json(rows.map(formatCampaignCharacterResponse));
+    }
+    catch (error) {
+        console.error('Erro ao listar personagens da campanha:', error);
+        res.status(500).json({ error: 'Falha ao listar personagens da campanha.' });
+    }
+});
+app.get('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const row = await prisma.campaignCharacter.findFirst({
+            where: { id: req.params.instanceId, campaignId },
+        });
+        if (!row) {
+            res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        if (row.isNpc && !isMaster) {
+            res.status(403).json({ error: 'NPCs são visíveis apenas para o Mestre.' });
+            return;
+        }
+        res.json(formatCampaignCharacterResponse(row));
+    }
+    catch (error) {
+        console.error('Erro ao carregar personagem da campanha:', error);
+        res.status(500).json({ error: 'Falha ao carregar personagem da campanha.' });
+    }
+});
+// Cria uma instância própria da campanha, a partir de um snapshot novo ou de
+// uma cópia do catálogo global (sourceCharacterId).
+app.post('/api/campaigns/:id/characters', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const access = await resolveCampaignAccess(campaignId, req, {
+            allowNonMember: true,
+        });
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        const wantNpc = Boolean(req.body?.isNpc);
+        if (wantNpc && !isMaster) {
+            res.status(403).json({ error: 'Apenas o Mestre pode criar NPCs.' });
+            return;
+        }
+        let snapshot;
+        let sourceCharacterId = null;
+        const sourceId = typeof req.body?.sourceCharacterId === 'string' &&
+            req.body.sourceCharacterId.trim()
+            ? req.body.sourceCharacterId.trim()
+            : null;
+        if (sourceId) {
+            const source = await prisma.character.findUnique({
+                where: { id: sourceId },
+                include: CHARACTER_INCLUDE,
+            });
+            if (!source) {
+                res.status(404).json({ error: 'Personagem de origem não encontrado no catálogo.' });
+                return;
+            }
+            snapshot = buildInstanceSnapshot(formatCharacterResponse(source));
+            sourceCharacterId = source.id;
+        }
+        else if (req.body?.snapshot && typeof req.body.snapshot === 'object') {
+            snapshot = buildInstanceSnapshot(req.body.snapshot);
+        }
+        else {
+            res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
+            return;
+        }
+        const caches = extractIdentityCaches(snapshot);
+        const created = await prisma.campaignCharacter.create({
+            data: {
+                campaignId,
+                sourceCharacterId,
+                isNpc: wantNpc,
+                ...caches,
+                snapshotJson: snapshot,
+            },
+        });
+        broadcastCampaignEvent(campaignId, 'characters_updated', {
+            type: 'created',
+            campaignCharacterId: created.id,
+        });
+        res.status(201).json(formatCampaignCharacterResponse(created));
+    }
+    catch (error) {
+        console.error('Erro ao criar personagem da campanha:', error);
+        res.status(500).json({ error: 'Falha ao criar personagem na campanha.' });
+    }
+});
+// Salva a ficha da instância (Mestre ou dono do assento). Não toca no catálogo.
+app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const row = await prisma.campaignCharacter.findFirst({
+            where: { id: req.params.instanceId, campaignId },
+        });
+        if (!row) {
+            res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        const isOwner = access.member?.campaignCharacterId === row.id;
+        if (!isMaster && (!isOwner || row.isNpc)) {
+            res.status(403).json({
+                error: 'Você só pode editar o seu próprio personagem nesta campanha.',
+            });
+            return;
+        }
+        const snapshot = buildInstanceSnapshot(req.body?.snapshot ?? req.body);
+        if (!snapshot || Object.keys(snapshot).length === 0) {
+            res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
+            return;
+        }
+        const caches = extractIdentityCaches(snapshot);
+        const updated = await prisma.campaignCharacter.update({
+            where: { id: row.id },
+            data: {
+                ...caches,
+                snapshotJson: snapshot,
+            },
+        });
+        const formatted = formatCampaignCharacterResponse(updated);
+        broadcastCampaignEvent(campaignId, 'character_updated', {
+            characterId: updated.id,
+            character: formatted,
+        });
+        broadcastCampaignEvent(campaignId, 'characters_updated', {
+            type: 'updated',
+            campaignCharacterId: updated.id,
+        });
+        res.json(formatted);
+    }
+    catch (error) {
+        console.error('Erro ao salvar personagem da campanha:', error);
+        res.status(500).json({ error: 'Falha ao salvar personagem da campanha.' });
+    }
+});
+app.delete('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        if (!(await isCampaignMaster(campaignId, req))) {
+            res.status(403).json({ error: 'Apenas o Mestre pode excluir personagens da campanha.' });
+            return;
+        }
+        const row = await prisma.campaignCharacter.findFirst({
+            where: { id: req.params.instanceId, campaignId },
+        });
+        if (!row) {
+            res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
+            return;
+        }
+        await prisma.campaignCharacter.delete({ where: { id: row.id } });
+        broadcastCampaignEvent(campaignId, 'characters_updated', {
+            type: 'deleted',
+            campaignCharacterId: row.id,
+        });
+        const refreshed = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            include: CAMPAIGN_INCLUDE,
+        });
+        if (refreshed) {
+            broadcastCampaignEvent(campaignId, 'lobby_updated', formatCampaignResponse(refreshed));
+        }
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao excluir personagem da campanha:', error);
+        res.status(500).json({ error: 'Falha ao excluir personagem da campanha.' });
+    }
+});
+function formatGrantResponse(grant) {
+    let payload = {};
+    try {
+        payload = JSON.parse(grant.payloadJson || '{}');
+    }
+    catch {
+        payload = {};
+    }
+    return {
+        id: grant.id,
+        campaignId: grant.campaignId,
+        campaignCharacterId: grant.campaignCharacterId,
+        type: grant.type,
+        payload,
+        status: grant.status,
+        message: grant.message,
+        createdAt: grant.createdAt.toISOString(),
+        resolvedAt: grant.resolvedAt ? grant.resolvedAt.toISOString() : null,
+    };
+}
+function validateGrantPayload(type, raw) {
+    const p = (raw && typeof raw === 'object' ? raw : {});
+    if (type === 'attribute') {
+        const key = String(p.key || '');
+        const delta = Math.round(Number(p.delta));
+        if (!['FOR', 'AGI', 'INT', 'PRE'].includes(key)) {
+            return { ok: false, error: 'Atributo inválido (use FOR, AGI, INT ou PRE).' };
+        }
+        if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 9) {
+            return { ok: false, error: 'Informe um ajuste de atributo diferente de zero (entre -9 e +9).' };
+        }
+        return { ok: true, type, payload: { key, delta } };
+    }
+    if (type === 'skill') {
+        const skillId = String(p.skillId || '').trim();
+        const delta = Math.round(Number(p.delta));
+        if (!skillId) {
+            return { ok: false, error: 'Escolha a perícia.' };
+        }
+        if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 10) {
+            return { ok: false, error: 'Informe um ajuste de perícia diferente de zero (entre -10 e +10).' };
+        }
+        return { ok: true, type, payload: { skillId, delta } };
+    }
+    if (type === 'item') {
+        const quantity = Math.max(1, Math.min(99, Math.round(Number(p.quantity) || 1)));
+        const itemId = typeof p.itemId === 'string' ? p.itemId.trim() : '';
+        const custom = p.customItem;
+        const customName = custom && typeof custom.name === 'string' ? custom.name.trim() : '';
+        if (!itemId && !customName) {
+            return {
+                ok: false,
+                error: 'Escolha um item do catálogo ou informe o nome de um item novo.',
+            };
+        }
+        const payload = { quantity };
+        if (itemId) {
+            payload.itemId = itemId;
+        }
+        else {
+            const c = custom ?? {};
+            payload.customItem = {
+                name: customName.slice(0, 80),
+                category: typeof c.category === 'string' && c.category.trim()
+                    ? c.category.trim()
+                    : 'Investigação e Sobrevivência',
+                weight: Number.isFinite(Number(c.weight))
+                    ? Math.max(0, Number(c.weight))
+                    : 0,
+                description: typeof c.description === 'string' ? c.description.slice(0, 500) : '',
+                price: Number.isFinite(Number(c.price))
+                    ? Math.max(0, Number(c.price))
+                    : 0,
+                stats: c.stats && typeof c.stats === 'object' ? c.stats : {},
+            };
+        }
+        return { ok: true, type, payload };
+    }
+    return { ok: false, error: 'Tipo de recompensa inválido (attribute, skill ou item).' };
+}
+/** Aplica a recompensa sobre o snapshot da instância (sem tocar no catálogo). */
+function applyGrantToSnapshot(snapshot, type, payload, grantId) {
+    const next = { ...snapshot };
+    if (type === 'attribute') {
+        const key = String(payload.key || '');
+        if (['FOR', 'AGI', 'INT', 'PRE'].includes(key)) {
+            const attrs = {
+                FOR: 2,
+                AGI: 2,
+                INT: 2,
+                PRE: 2,
+                ...(next.attributes || {}),
+            };
+            attrs[key] = Math.min(9, Math.max(0, (Number(attrs[key]) || 0) + Math.round(Number(payload.delta) || 0)));
+            next.attributes = attrs;
+            const maxHealth = Math.max(1, Math.ceil((attrs.FOR + attrs.AGI) / 2) + 1);
+            const maxSanity = Math.max(4, 10 + (attrs.INT - 4));
+            const current = {
+                health: maxHealth,
+                stress: 0,
+                sanity: maxSanity,
+                ...(next.current || {}),
+            };
+            current.health = Math.min(maxHealth, Math.max(0, Number(current.health)));
+            current.sanity = Math.min(maxSanity, Math.max(0, Number(current.sanity)));
+            current.stress = Math.min(6, Math.max(0, Number(current.stress) || 0));
+            next.current = current;
+        }
+    }
+    else if (type === 'skill') {
+        const skillId = String(payload.skillId || '');
+        if (skillId) {
+            const skills = { ...(next.skills || {}) };
+            skills[skillId] = Math.max(0, (Number(skills[skillId]) || 0) + Math.round(Number(payload.delta) || 0));
+            next.skills = skills;
+        }
+    }
+    else if (type === 'item') {
+        const qty = Math.max(1, Math.round(Number(payload.quantity) || 1));
+        const inventory = Array.isArray(next.inventory)
+            ? [...next.inventory]
+            : [];
+        let itemId = typeof payload.itemId === 'string' && payload.itemId.trim()
+            ? payload.itemId.trim()
+            : '';
+        const custom = payload.customItem;
+        if (!itemId &&
+            custom &&
+            typeof custom.name === 'string' &&
+            custom.name.trim()) {
+            itemId = `grant-item-${grantId.slice(0, 10)}`;
+            const customEquipment = Array.isArray(next.customEquipment)
+                ? [...next.customEquipment]
+                : [];
+            customEquipment.push({
+                id: itemId,
+                name: custom.name.trim(),
+                category: custom.category || 'Investigação e Sobrevivência',
+                price: Math.max(0, Math.round(Number(custom.price) || 0)),
+                weight: Math.max(0, Number(custom.weight) || 0),
+                description: custom.description || '',
+                summary: custom.description || 'Item concedido pelo Mestre.',
+                stats: custom.stats || {},
+                isCustom: true,
+            });
+            next.customEquipment = customEquipment;
+        }
+        if (itemId) {
+            const idx = inventory.findIndex((e) => e.itemId === itemId);
+            if (idx >= 0) {
+                inventory[idx] = {
+                    ...inventory[idx],
+                    quantity: (Number(inventory[idx].quantity) || 0) + qty,
+                };
+            }
+            else {
+                inventory.push({ itemId, quantity: qty, equipped: false });
+            }
+            next.inventory = inventory;
+        }
+    }
+    next.lastSavedAt = new Date().toISOString();
+    return next;
+}
+// Lista as pendências da campanha. Mestre vê tudo (para acompanhar); o jogador
+// recebe apenas as pendências do investigador vinculado ao seu assento.
+app.get('/api/campaigns/:id/grants', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        if (!isMaster && !access.member?.campaignCharacterId) {
+            res.json([]);
+            return;
+        }
+        const statusFilter = typeof req.query.status === 'string' && req.query.status
+            ? req.query.status
+            : undefined;
+        const grants = await prisma.pendingGrant.findMany({
+            where: {
+                campaignId,
+                ...(isMaster
+                    ? {}
+                    : { campaignCharacterId: access.member.campaignCharacterId }),
+                ...(statusFilter ? { status: statusFilter } : {}),
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+        });
+        res.json(grants.map(formatGrantResponse));
+    }
+    catch (error) {
+        console.error('Erro ao listar pendências:', error);
+        res.status(500).json({ error: 'Falha ao listar pendências da campanha.' });
+    }
+});
+// Mestre envia a mesma recompensa para um ou vários personagens (lote).
+app.post('/api/campaigns/:id/grants', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        if (!(await isCampaignMaster(campaignId, req))) {
+            res.status(403).json({ error: 'Apenas o Mestre pode enviar recompensas.' });
+            return;
+        }
+        const body = req.body;
+        const rawTargets = Array.isArray(body?.campaignCharacterIds)
+            ? body.campaignCharacterIds
+            : body?.campaignCharacterId
+                ? [body.campaignCharacterId]
+                : [];
+        const targetIds = Array.from(new Set(rawTargets.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+        if (targetIds.length === 0) {
+            res.status(400).json({ error: 'Selecione ao menos um personagem alvo.' });
+            return;
+        }
+        const validated = validateGrantPayload(String(body?.type || ''), body?.payload);
+        if (!validated.ok) {
+            res.status(400).json({ error: validated.error });
+            return;
+        }
+        const targets = await prisma.campaignCharacter.findMany({
+            where: { campaignId, id: { in: targetIds } },
+            select: { id: true },
+        });
+        if (targets.length === 0) {
+            res.status(404).json({ error: 'Nenhum personagem alvo encontrado nesta campanha.' });
+            return;
+        }
+        const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 300) : '';
+        const payloadJson = JSON.stringify(validated.payload);
+        const created = await prisma.$transaction(targets.map((t) => prisma.pendingGrant.create({
+            data: {
+                campaignId,
+                campaignCharacterId: t.id,
+                type: validated.type,
+                payloadJson,
+                message,
+            },
+        })));
+        broadcastCampaignEvent(campaignId, 'grants_updated', {
+            type: 'created',
+            campaignCharacterIds: targets.map((t) => t.id),
+        });
+        res.status(201).json(created.map(formatGrantResponse));
+    }
+    catch (error) {
+        console.error('Erro ao enviar recompensa:', error);
+        res.status(500).json({ error: 'Falha ao enviar recompensa.' });
+    }
+});
+// Resolve a pendência para o dono do personagem (ou Mestre, se preciso).
+async function resolveOwnedGrant(campaignId, grantId, req) {
+    const access = await resolveCampaignAccess(campaignId, req);
+    if (!access.ok) {
+        return { ok: false, status: access.status, error: access.error };
+    }
+    const grant = await prisma.pendingGrant.findFirst({
+        where: { id: grantId, campaignId },
+    });
+    if (!grant) {
+        return { ok: false, status: 404, error: 'Pendência não encontrada.' };
+    }
+    const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+    const isOwner = !isMaster && access.member?.campaignCharacterId === grant.campaignCharacterId;
+    if (!isMaster && !isOwner) {
+        return {
+            ok: false,
+            status: 403,
+            error: 'Esta pendência pertence a outro investigador.',
+        };
+    }
+    return { ok: true, grant, isMaster, member: access.member };
+}
+app.post('/api/campaigns/:id/grants/:grantId/accept', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const resolved = await resolveOwnedGrant(campaignId, req.params.grantId, req);
+        if (!resolved.ok) {
+            res.status(resolved.status).json({ error: resolved.error });
+            return;
+        }
+        const { grant } = resolved;
+        if (grant.status !== 'pending') {
+            res.status(409).json({ error: 'Esta pendência já foi resolvida.' });
+            return;
+        }
+        const result = await prisma.$transaction(async (tx) => {
+            const instance = await tx.campaignCharacter.findFirst({
+                where: { id: grant.campaignCharacterId, campaignId },
+            });
+            if (!instance)
+                return null;
+            let payload = {};
+            try {
+                payload = JSON.parse(grant.payloadJson || '{}');
+            }
+            catch {
+                payload = {};
+            }
+            const snapshot = applyGrantToSnapshot(buildInstanceSnapshot(instance.snapshotJson), grant.type, payload, grant.id);
+            const caches = extractIdentityCaches(snapshot);
+            const updatedInstance = await tx.campaignCharacter.update({
+                where: { id: instance.id },
+                data: {
+                    ...caches,
+                    snapshotJson: snapshot,
+                },
+            });
+            const updatedGrant = await tx.pendingGrant.update({
+                where: { id: grant.id },
+                data: { status: 'accepted', resolvedAt: new Date() },
+            });
+            return { updatedInstance, updatedGrant };
+        });
+        if (!result) {
+            res.status(404).json({ error: 'Personagem da pendência não encontrado.' });
+            return;
+        }
+        const formattedChar = formatCampaignCharacterResponse(result.updatedInstance);
+        broadcastCampaignEvent(campaignId, 'character_updated', {
+            characterId: formattedChar.id,
+            character: formattedChar,
+        });
+        broadcastCampaignEvent(campaignId, 'characters_updated', {
+            type: 'updated',
+            campaignCharacterId: formattedChar.id,
+        });
+        broadcastCampaignEvent(campaignId, 'grants_updated', {
+            type: 'accepted',
+            grantId: grant.id,
+        });
+        res.json({
+            grant: formatGrantResponse(result.updatedGrant),
+            character: formattedChar,
+        });
+    }
+    catch (error) {
+        console.error('Erro ao aceitar pendência:', error);
+        res.status(500).json({ error: 'Falha ao aceitar pendência.' });
+    }
+});
+app.post('/api/campaigns/:id/grants/:grantId/dismiss', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const resolved = await resolveOwnedGrant(campaignId, req.params.grantId, req);
+        if (!resolved.ok) {
+            res.status(resolved.status).json({ error: resolved.error });
+            return;
+        }
+        const { grant } = resolved;
+        if (grant.status !== 'pending') {
+            res.status(409).json({ error: 'Esta pendência já foi resolvida.' });
+            return;
+        }
+        const updated = await prisma.pendingGrant.update({
+            where: { id: grant.id },
+            data: { status: 'dismissed', resolvedAt: new Date() },
+        });
+        broadcastCampaignEvent(campaignId, 'grants_updated', {
+            type: 'dismissed',
+            grantId: grant.id,
+        });
+        res.json({ grant: formatGrantResponse(updated) });
+    }
+    catch (error) {
+        console.error('Erro ao descartar pendência:', error);
+        res.status(500).json({ error: 'Falha ao descartar pendência.' });
+    }
+});
+// ============================================================================
+// TRAVA DE SESSÃO ÚNICA POR INVESTIGADOR (HEARTBEAT / LIBERAÇÃO)
+// ============================================================================
+app.post('/api/campaigns/:id/session/heartbeat', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const sessionId = getSessionId(req);
+        const clientId = getClientId(req) || sessionId;
+        if (!sessionId || !clientId) {
+            res.status(400).json({ error: 'Token de sessão é obrigatório.' });
+            return;
+        }
+        const member = await prisma.campaignMember.findUnique({
+            where: { campaignId_sessionId: { campaignId, sessionId } },
+            include: { campaign: { select: { gmTokenHash: true } } },
+        });
+        if (!member) {
+            res.status(403).json({ error: 'Sua sessão não está mais ativa nesta campanha.' });
+            return;
+        }
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + SESSION_LOCK_TTL_MS);
+        const instanceId = member.campaignCharacterId;
+        if (member.role === CampaignRole.PLAYER && instanceId) {
+            const existing = await prisma.campaignSession.findUnique({
+                where: {
+                    campaignId_campaignCharacterId: {
+                        campaignId,
+                        campaignCharacterId: instanceId,
+                    },
+                },
+            });
+            if (existing &&
+                existing.expiresAt.getTime() > now.getTime() &&
+                existing.clientId !== clientId) {
+                res.status(409).json({
+                    error: 'Seu investigador foi assumido por outro dispositivo ou aba.',
+                });
+                return;
+            }
+            await prisma.campaignSession.upsert({
+                where: {
+                    campaignId_campaignCharacterId: {
+                        campaignId,
+                        campaignCharacterId: instanceId,
+                    },
+                },
+                create: {
+                    campaignId,
+                    campaignCharacterId: instanceId,
+                    memberId: member.id,
+                    sessionToken: sessionId,
+                    clientId,
+                    lastHeartbeatAt: now,
+                    expiresAt,
+                },
+                update: {
+                    memberId: member.id,
+                    sessionToken: sessionId,
+                    clientId,
+                    lastHeartbeatAt: now,
+                    expiresAt,
+                },
+            });
+        }
+        else {
+            await prisma.campaignSession.updateMany({
+                where: { campaignId, sessionToken: sessionId, clientId },
+                data: { lastHeartbeatAt: now, expiresAt },
+            });
+        }
+        res.json({ ok: true, expiresAt: expiresAt.toISOString() });
+    }
+    catch (error) {
+        console.error('Erro no heartbeat de sessão:', error);
+        res.status(500).json({ error: 'Falha ao renovar sessão.' });
+    }
+});
+app.post('/api/campaigns/:id/session/release', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const sessionId = getSessionId(req);
+        const clientId = getClientId(req) || sessionId;
+        if (!sessionId || !clientId) {
+            res.json({ ok: true });
+            return;
+        }
+        await prisma.campaignSession.deleteMany({
+            where: { campaignId, sessionToken: sessionId, clientId },
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao liberar sessão:', error);
+        res.status(500).json({ error: 'Falha ao liberar sessão.' });
     }
 });
 app.patch('/api/campaigns/:id/members/me', async (req, res) => {
@@ -969,6 +2066,12 @@ app.patch('/api/campaigns/:id/members/me', async (req, res) => {
                     : body.role === 'PLAYER'
                         ? CampaignRole.PLAYER
                         : current.role;
+                if (targetRole === CampaignRole.MASTER && current.role !== CampaignRole.MASTER) {
+                    return {
+                        errorStatus: 403,
+                        error: 'Para assumir o cargo de Mestre use "Entrar como Mestre" com a chave da campanha.',
+                    };
+                }
                 if (targetRole === CampaignRole.MASTER) {
                     const masterTaken = members.some((m) => m.id !== current.id && m.role === CampaignRole.MASTER);
                     if (masterTaken) {
@@ -1091,9 +2194,23 @@ app.post('/api/campaigns/:id/leave', async (req, res) => {
             res.json({ ok: true });
             return;
         }
+        const member = await prisma.campaignMember.findUnique({
+            where: { campaignId_sessionId: { campaignId, sessionId } },
+        });
+        // Libera todas as travas de agente deste dispositivo/aba
+        await prisma.campaignSession.deleteMany({
+            where: { campaignId, sessionToken: sessionId },
+        });
         await prisma.campaignMember.deleteMany({
             where: { campaignId, sessionId },
         });
+        if (member?.role === CampaignRole.MASTER) {
+            // Saída explícita do Mestre encerra a sessão GM e invalida o gm_token
+            await prisma.campaign.update({
+                where: { id: campaignId },
+                data: { gmTokenHash: null, gmTokenIssuedAt: null },
+            });
+        }
         const refreshed = await prisma.campaign.findUnique({
             where: { id: campaignId },
             include: CAMPAIGN_INCLUDE,
@@ -1111,15 +2228,7 @@ app.post('/api/campaigns/:id/leave', async (req, res) => {
 app.post('/api/campaigns/:id/start', async (req, res) => {
     try {
         const campaignId = req.params.id;
-        const sessionId = getSessionId(req);
-        if (!sessionId) {
-            res.status(401).json({ error: 'Sessão não identificada.' });
-            return;
-        }
-        const member = await prisma.campaignMember.findUnique({
-            where: { campaignId_sessionId: { campaignId, sessionId } },
-        });
-        if (!member || member.role !== CampaignRole.MASTER) {
+        if (!(await isCampaignMaster(campaignId, req))) {
             res.status(403).json({
                 error: 'Apenas o Mestre (MASTER) pode iniciar a campanha.',
             });
@@ -1133,7 +2242,7 @@ app.post('/api/campaigns/:id/start', async (req, res) => {
         const publicPayload = formatCampaignResponse(updated);
         broadcastCampaignEvent(campaignId, 'campaign_started', publicPayload);
         broadcastCampaignEvent(campaignId, 'lobby_updated', publicPayload);
-        res.json(formatCampaignResponse(updated, sessionId));
+        res.json(formatCampaignResponse(updated, getSessionId(req)));
     }
     catch (error) {
         console.error('Erro ao iniciar campanha:', error);
@@ -1144,7 +2253,19 @@ app.get('/api/campaigns/:id/map', async (req, res) => {
     try {
         const campaignId = req.params.id;
         const sessionId = getSessionId(req);
-        if (sessionId) {
+        const campaignAuth = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            select: { gmTokenHash: true },
+        });
+        if (!campaignAuth) {
+            res.status(404).json({ error: 'Campanha não encontrada.' });
+            return;
+        }
+        if (!hasValidGmToken(campaignAuth, req)) {
+            if (!sessionId) {
+                res.status(401).json({ error: 'Sessão não identificada.' });
+                return;
+            }
             const member = await prisma.campaignMember.findUnique({
                 where: { campaignId_sessionId: { campaignId, sessionId } },
             });
@@ -1180,15 +2301,7 @@ app.get('/api/campaigns/:id/map', async (req, res) => {
 app.put('/api/campaigns/:id/map', async (req, res) => {
     try {
         const campaignId = req.params.id;
-        const sessionId = getSessionId(req);
-        if (!sessionId) {
-            res.status(401).json({ error: 'Sessão não identificada.' });
-            return;
-        }
-        const member = await prisma.campaignMember.findUnique({
-            where: { campaignId_sessionId: { campaignId, sessionId } },
-        });
-        if (!member || member.role !== CampaignRole.MASTER) {
+        if (!(await isCampaignMaster(campaignId, req))) {
             res.status(403).json({
                 error: 'Apenas o Mestre pode alterar o Mapa Tático.',
             });
@@ -1223,6 +2336,177 @@ app.put('/api/campaigns/:id/map', async (req, res) => {
     catch (error) {
         console.error('Erro ao salvar mapa tático:', error);
         res.status(500).json({ error: 'Falha ao salvar estado do mapa tático.' });
+    }
+});
+// ============================================================================
+// ACESSO DO MESTRE (CHAVE/PIN + GM TOKEN) E ANOTAÇÕES SECRETAS
+// ============================================================================
+// Entrar como Mestre: valida a chave/PIN, emite um novo gm_token (invalidando o
+// anterior) e sobrescreve qualquer sessão de Mestre presa, promovendo o chamador.
+app.post('/api/campaigns/:id/gm-access', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        const sessionId = getSessionId(req);
+        if (!sessionId) {
+            res.status(400).json({ error: 'Token de sessão é obrigatório.' });
+            return;
+        }
+        const pass = typeof req.body?.pass === 'string' ? req.body.pass : '';
+        const campaign = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            include: { members: true },
+        });
+        if (!campaign) {
+            res.status(404).json({ error: 'Campanha não encontrada.' });
+            return;
+        }
+        if (!verifyGmPass(pass, campaign.gmPassHash)) {
+            res.status(401).json({ error: 'Chave do Mestre incorreta.' });
+            return;
+        }
+        const displayName = String(req.body?.displayName || '').trim();
+        const newToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = hashGmToken(newToken);
+        const updated = await prisma.$transaction(async (tx) => {
+            const members = await tx.campaignMember.findMany({ where: { campaignId } });
+            const otherMasters = members.filter((m) => m.role === CampaignRole.MASTER && m.sessionId !== sessionId);
+            // Sobrescrita de sessão: remove o Mestre antigo (mesmo que preso)
+            for (const old of otherMasters) {
+                await tx.campaignMember.delete({ where: { id: old.id } });
+            }
+            // Libera travas de personagens detidas pelos Mestres antigos
+            const oldMasterTokens = otherMasters.map((m) => m.sessionId);
+            if (oldMasterTokens.length > 0) {
+                await tx.campaignSession.deleteMany({
+                    where: { campaignId, sessionToken: { in: oldMasterTokens } },
+                });
+            }
+            const mine = members.find((m) => m.sessionId === sessionId);
+            if (mine) {
+                // Se era jogador, deixa de segurar a trava do investigador
+                await tx.campaignSession.deleteMany({
+                    where: { campaignId, sessionToken: sessionId },
+                });
+                await tx.campaignMember.update({
+                    where: { id: mine.id },
+                    data: {
+                        role: CampaignRole.MASTER,
+                        slotIndex: 0,
+                        characterId: null,
+                        campaignCharacterId: null,
+                        isReady: false,
+                        displayName: displayName || 'Mestre',
+                    },
+                });
+            }
+            else {
+                await tx.campaignMember.create({
+                    data: {
+                        campaignId,
+                        sessionId,
+                        displayName: displayName || 'Mestre',
+                        role: CampaignRole.MASTER,
+                        slotIndex: 0,
+                        isReady: false,
+                    },
+                });
+            }
+            return tx.campaign.update({
+                where: { id: campaignId },
+                data: { gmTokenHash: tokenHash, gmTokenIssuedAt: new Date() },
+                include: CAMPAIGN_INCLUDE,
+            });
+        });
+        broadcastCampaignEvent(campaignId, 'lobby_updated', formatCampaignResponse(updated));
+        res.json({
+            campaign: formatCampaignResponse(updated, sessionId),
+            gmToken: newToken,
+        });
+    }
+    catch (error) {
+        console.error('Erro no acesso do Mestre:', error);
+        res.status(500).json({ error: 'Falha ao validar a chave do Mestre.' });
+    }
+});
+app.put('/api/campaigns/:id/gm-pass', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        if (!(await isCampaignMaster(campaignId, req))) {
+            res.status(403).json({ error: 'Apenas o Mestre pode alterar a chave da campanha.' });
+            return;
+        }
+        const campaign = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            select: { gmPassHash: true },
+        });
+        if (!campaign) {
+            res.status(404).json({ error: 'Campanha não encontrada.' });
+            return;
+        }
+        const currentPass = typeof req.body?.currentPass === 'string' ? req.body.currentPass : '';
+        const newPass = typeof req.body?.newPass === 'string' ? req.body.newPass.trim() : '';
+        if (newPass.length < 3) {
+            res.status(400).json({ error: 'A nova chave precisa ter ao menos 3 caracteres.' });
+            return;
+        }
+        if (currentPass && !verifyGmPass(currentPass, campaign.gmPassHash)) {
+            res.status(401).json({ error: 'Chave atual incorreta.' });
+            return;
+        }
+        await prisma.campaign.update({
+            where: { id: campaignId },
+            data: { gmPassHash: hashGmPass(newPass) },
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao alterar chave do Mestre:', error);
+        res.status(500).json({ error: 'Falha ao alterar a chave do Mestre.' });
+    }
+});
+// Anotações secretas do Mestre (exclusivas do Mestre)
+app.get('/api/campaigns/:id/notes/gm', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        if (!(await isCampaignMaster(campaignId, req))) {
+            res.status(403).json({ error: 'Apenas o Mestre pode acessar as anotações secretas.' });
+            return;
+        }
+        const note = await prisma.gmSecretNote.findUnique({ where: { campaignId } });
+        res.json({
+            campaignId,
+            content: note?.content ?? '',
+            updatedAt: note?.updatedAt.toISOString() ?? null,
+        });
+    }
+    catch (error) {
+        console.error('Erro ao carregar anotações do Mestre:', error);
+        res.status(500).json({ error: 'Falha ao carregar anotações secretas.' });
+    }
+});
+app.put('/api/campaigns/:id/notes/gm', async (req, res) => {
+    try {
+        const campaignId = req.params.id;
+        if (!(await isCampaignMaster(campaignId, req))) {
+            res.status(403).json({ error: 'Apenas o Mestre pode salvar as anotações secretas.' });
+            return;
+        }
+        const content = String(req.body?.content ?? '');
+        const saved = await prisma.gmSecretNote.upsert({
+            where: { campaignId },
+            create: { campaignId, content },
+            update: { content },
+        });
+        broadcastCampaignEvent(campaignId, 'gm_updated', { type: 'gm_notes' });
+        res.json({
+            campaignId,
+            content: saved.content,
+            updatedAt: saved.updatedAt.toISOString(),
+        });
+    }
+    catch (error) {
+        console.error('Erro ao salvar anotações do Mestre:', error);
+        res.status(500).json({ error: 'Falha ao salvar anotações secretas.' });
     }
 });
 app.get('/api/campaigns/:id/notes/me', async (req, res) => {
@@ -1300,6 +2584,12 @@ app.put('/api/campaigns/:id/notes/me', async (req, res) => {
         res.status(500).json({ error: 'Falha ao salvar anotações do jogador.' });
     }
 });
+// Limpeza periódica das travas de sessão expiradas (timeout/sem heartbeat)
+setInterval(() => {
+    void prisma.campaignSession
+        .deleteMany({ where: { expiresAt: { lt: new Date() } } })
+        .catch(() => undefined);
+}, 30_000).unref();
 app.listen(PORT, () => {
     console.log(`Servidor Epifania rodando em http://localhost:${PORT}`);
 });

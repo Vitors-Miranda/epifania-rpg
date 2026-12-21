@@ -2,14 +2,17 @@ import React from 'react';
 import {
   ArrowLeft,
   Backpack,
+  Crown,
   FileText,
   IdCard,
   Map as MapIcon,
+  Package,
   Shield,
   Sparkles,
   UserRound,
 } from 'lucide-react';
 import { NAV_ITEMS } from '../data/mockSheetData';
+import type { CampaignRole } from '../types/campaign';
 import type { CharacterIdentity, NavTabId } from '../types/character';
 import { getFullName } from '../utils/yzeCalculations';
 
@@ -22,6 +25,8 @@ interface SidebarProps {
   totalPoints: number;
   talentsCount: number;
   equipmentCount: number;
+  /** A aba "Mesa do Mestre" (NPCs/segredos) só aparece para o MASTER. */
+  role?: CampaignRole | null;
 }
 
 const TAB_ICONS: Record<NavTabId, React.ComponentType<{ className?: string }>> = {
@@ -29,8 +34,10 @@ const TAB_ICONS: Record<NavTabId, React.ComponentType<{ className?: string }>> =
   atributos: Shield,
   especialidades: Sparkles,
   equipamento: Backpack,
+  inventario: Package,
   identidade: IdCard,
   mapa: MapIcon,
+  gm: Crown,
 };
 
 function getInitials(firstName: string, lastName: string): string {
@@ -49,7 +56,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   totalPoints,
   talentsCount,
   equipmentCount,
+  role,
 }) => {
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => item.id !== 'gm' || role === 'MASTER'
+  );
   const remainingPoints = Math.max(0, totalPoints - usedPoints);
   const progressPercent = Math.min(
     100,
@@ -114,8 +125,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <p className="mb-2 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-400">
             Navegação Principal
           </p>
-          <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-6 lg:grid-cols-1">
-            {NAV_ITEMS.map((item) => {
+          <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-1">
+            {visibleItems.map((item) => {
               const Icon = TAB_ICONS[item.id];
               const isActive = activeTab === item.id;
               return (

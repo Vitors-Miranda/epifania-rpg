@@ -7,13 +7,16 @@ import {
   Clock,
   Copy,
   Crown,
+  KeyRound,
   Loader2,
   Lock,
   Play,
   Sparkles,
   UserPlus,
+  UserRound,
   Users,
 } from 'lucide-react';
+import { GmAccessModal } from './GmAccessModal';
 import type { Campaign, CampaignRole } from '../types/campaign';
 import { getFullName, getInitials } from '../utils/yzeCalculations';
 
@@ -25,6 +28,10 @@ interface CampaignLobbyProps {
   onToggleReady: () => Promise<void>;
   onStartOrEnterTable: () => Promise<void>;
   onLeaveLobby: () => Promise<void>;
+  /** Valida a chave/PIN do Mestre no backend e sobrescreve a sessão GM. */
+  onRequestGmAccess: (pass: string) => Promise<void>;
+  /** Abre a seleção de Agentes para trocar o Agente vinculado ao assento. */
+  onChangeAgent?: () => void;
 }
 
 const PLAYER_SLOTS = [1, 2, 3, 4, 5, 6, 7];
@@ -37,10 +44,13 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
   onToggleReady,
   onStartOrEnterTable,
   onLeaveLobby,
+  onRequestGmAccess,
+  onChangeAgent,
 }) => {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [showGmModal, setShowGmModal] = useState(false);
 
   const currentMember = campaign.currentMember;
   const masterMember =
@@ -265,31 +275,44 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                         </div>
                         <p className="truncate text-[11px] text-stone-500">
                           {charName
-                            ? `${charName} (${char?.archetype || 'Investigador'})`
-                            : 'Investigador será escolhido ao entrar na mesa'}
+                            ? `Agente: ${charName} (${char?.archetype || 'Investigador'})`
+                            : 'Sem Agente vinculado a este assento'}
                         </p>
                       </div>
                     </div>
 
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] font-bold uppercase ${
-                        occupant.isReady
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {occupant.isReady ? (
-                        <>
-                          <CheckCircle2 className="h-3 w-3" />
-                          Pronto
-                        </>
-                      ) : (
-                        <>
-                          <Clock className="h-3 w-3" />
-                          Aguardando
-                        </>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isMine && onChangeAgent && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeAgent()}
+                          title="Escolher outro Agente para este assento"
+                          className="inline-flex items-center gap-1 rounded-lg border border-parchment-300 bg-white px-2 py-1 text-[10px] font-semibold text-stone-600 transition hover:bg-parchment-100"
+                        >
+                          <UserRound className="h-3 w-3" />
+                          Trocar Agente
+                        </button>
                       )}
-                    </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] font-bold uppercase ${
+                          occupant.isReady
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {occupant.isReady ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" />
+                            Pronto
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="h-3 w-3" />
+                            Aguardando
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -319,27 +342,24 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
               </div>
 
               {!masterMember ? (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() =>
-                    void runAction('slot-master', () =>
-                      onSwitchSlot('MASTER', 0)
-                    )
-                  }
-                  className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/60 bg-argus-950/40 px-6 py-10 text-center transition hover:border-brass-400 hover:bg-argus-800/70 disabled:opacity-50"
-                >
+                <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/60 bg-argus-950/40 px-6 py-8 text-center">
                   <Crown className="mb-3 h-9 w-9 text-brass-400" />
                   <p className="font-editorial text-lg font-semibold text-white">
-                    Assumir Cargo de Mestre
+                    Nenhum Mestre conectado
                   </p>
                   <p className="mt-1 max-w-xs text-xs text-parchment-200/80">
-                    Controla o Mapa Tático (Tokens, Fog of War, Desenho, Régua) e todas as fichas da campanha.
+                    O Mestre entra com a chave/PIN da campanha e controla o Mapa Tático (Tokens, Fog of War, Desenho, Régua), NPCs e as anotações secretas.
                   </p>
-                  <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brass-500 px-4 py-2 text-xs font-bold text-argus-950">
-                    Assumir Slot de Mestre
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => setShowGmModal(true)}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brass-500 px-4 py-2 text-xs font-bold text-argus-950 transition hover:bg-brass-400 disabled:opacity-50"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    Entrar como Mestre
+                  </button>
+                </div>
               ) : (
                 <div
                   className={`rounded-2xl border p-5 ${
@@ -370,10 +390,21 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                       </div>
                     </div>
 
-                    {!isMaster && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-argus-800 px-2.5 py-1 font-mono text-[10px] font-semibold text-parchment-300">
-                        <Lock className="h-3 w-3 text-brass-400" />
-                        Ocupado
+                    {!isMaster ? (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => setShowGmModal(true)}
+                        title="Recuperar o cargo de Mestre com a chave da campanha"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-brass-400/50 bg-argus-800 px-3 py-1.5 text-[11px] font-semibold text-brass-400 transition hover:bg-argus-700 disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Entrar como Mestre
+                      </button>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-300">
+                        <Lock className="h-3 w-3" />
+                        Sessão ativa
                       </span>
                     )}
                   </div>
@@ -408,7 +439,7 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                 </p>
               ) : (
                 <p>
-                  Como <strong>Jogador</strong>, ao entrar na mesa você escolherá ou criará seu investigador e será levado diretamente ao Mapa Tático em modo visualização com seu menu flutuante de <strong>Ficha</strong>, <strong>Rolagem</strong> e <strong>Anotações</strong>.
+                  Como <strong>Jogador</strong>, você entra na mesa com o Agente vinculado ao seu assento e vai direto ao Mapa Tático em modo visualização, com o menu flutuante de <strong>Ficha</strong>, <strong>Rolagem</strong> e <strong>Anotações</strong>. Um Agente só pode estar ativo em um dispositivo/aba por vez.
                 </p>
               )}
             </div>
@@ -472,7 +503,9 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                 )}
                 <span>
                   {canPlayerEnter
-                    ? 'Entrar na Mesa (Escolher Investigador)'
+                    ? currentMember?.characterId
+                      ? 'Entrar na Mesa com meu Agente'
+                      : 'Escolher Agente e Entrar na Mesa'
                     : 'Aguardando o Mestre iniciar a campanha...'}
                 </span>
               </button>
@@ -480,6 +513,14 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
           </div>
         </div>
       </footer>
+
+      {showGmModal && (
+        <GmAccessModal
+          campaignName={campaign.name}
+          onClose={() => setShowGmModal(false)}
+          onConfirm={onRequestGmAccess}
+        />
+      )}
     </div>
   );
 };

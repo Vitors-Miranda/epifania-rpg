@@ -52,6 +52,10 @@ import { AttributeRadar } from './AttributeRadar';
 interface OnboardingWizardProps {
   catalogItems: EquipmentItem[];
   catalogAbilities: CatalogTalent[];
+  /** Inicia o fluxo já marcado como NPC/criatura (não jogável). */
+  initialIsNpc?: boolean;
+  /** Exibe o marcador explícito "NPC / Criatura — não jogável" (apenas Mestre). */
+  allowNpcFlag?: boolean;
   onCancel: () => void;
   onComplete: (newSheet: CharacterSheetState) => Promise<void>;
 }
@@ -76,13 +80,16 @@ const VERTEX_PLACEMENT: Record<AttributeKey, string> = {
 export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   catalogItems,
   catalogAbilities,
+  initialIsNpc = false,
+  allowNpcFlag = false,
   onCancel,
   onComplete,
 }) => {
   const [step, setStep] = useState<WizardStep>(1);
-  const [draft, setDraft] = useState<CharacterSheetState>(() =>
-    createBlankSheetForOnboarding()
-  );
+  const [draft, setDraft] = useState<CharacterSheetState>(() => ({
+    ...createBlankSheetForOnboarding(),
+    ...(initialIsNpc ? { isNpc: true } : {}),
+  }));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -380,6 +387,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           stress: 0,
           sanity: derived.maxSanity,
         },
+        isNpc: initialIsNpc || (allowNpcFlag && Boolean(draft.isNpc)),
         lastSavedAt: new Date().toISOString(),
       };
       await onComplete(prepared);
@@ -471,9 +479,35 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <div className="mb-4 flex items-center gap-2 border-b border-parchment-200 pb-2.5">
                 <User className="h-4 w-4 text-brass-600" />
                 <h2 className="font-editorial text-lg font-semibold text-stone-900">
-                  Identificação de Campo (Anos 1930)
+                  {draft.isNpc
+                    ? 'Identificação do NPC / Criatura'
+                    : 'Identificação de Campo (Anos 1930)'}
                 </h2>
               </div>
+
+              {allowNpcFlag && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-parchment-300 bg-parchment-50/80 px-3.5 py-2.5">
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.isNpc)}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, isNpc: e.target.checked }))
+                      }
+                      className="mt-0.5 h-4 w-4 accent-argus-900"
+                    />
+                    <span>
+                      <span className="font-semibold text-stone-900">
+                        NPC / Criatura — não jogável
+                      </span>
+                      <span className="block text-[11px] text-stone-500">
+                        Fica marcado como NPC nesta campanha: aparece só na visão
+                        do Mestre e nunca como opção de investigador para jogadores.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
 
               <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
                 {/* Retrato */}

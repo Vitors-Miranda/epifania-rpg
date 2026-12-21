@@ -34,6 +34,8 @@ model Character {
   darkSecret         String   @default("") @map("dark_secret")
   darkSecretHidden   Boolean  @default(true) @map("dark_secret_hidden")
   bigDream           String   @default("") @map("big_dream")
+  /// Mapa itemId → em cena/equipado (aba Inventário), serializado em JSON.
+  equippedJson       String   @default("{}") @map("equipped_json")
   ownerSessionId     String?  @map("owner_session_id")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
@@ -41,8 +43,9 @@ model Character {
   skills          CharacterSkill[]
   items           CharacterItem[]
   abilities       CharacterAbility[]
-  campaignMembers CampaignMember[]
-  campaignNotes   CampaignNote[]
+  campaignMembers   CampaignMember[]
+  campaignNotes     CampaignNote[]
+  campaignInstances CampaignCharacter[] @relation("CampaignCharacterSource")
 
   @@map("characters")
 }
@@ -58,18 +61,56 @@ enum CampaignRole {
 }
 
 model Campaign {
-  id        String         @id @default(cuid())
-  name      String
-  code      String         @unique
-  status    CampaignStatus @default(LOBBY)
-  createdAt DateTime       @default(now()) @map("created_at")
-  updatedAt DateTime       @updatedAt @map("updated_at")
+  id              String         @id @default(cuid())
+  name            String
+  code            String         @unique
+  status          CampaignStatus @default(LOBBY)
+  /// Hash scrypt da chave/PIN do Mestre (formato: scrypt$salt$hash)
+  gmPassHash      String         @default("") @map("gm_pass_hash")
+  /// Hash SHA-256 do gm_token ativo (o token bruto só existe no cliente)
+  gmTokenHash     String?        @map("gm_token_hash")
+  gmTokenIssuedAt DateTime?      @map("gm_token_issued_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
 
   members     CampaignMember[]
   notes       CampaignNote[]
+  gmNote      GmSecretNote?
+  characters  CampaignCharacter[]
+  grants      PendingGrant[]
+  sessions    CampaignSession[]
   tacticalMap TacticalMapState?
 
   @@map("campaigns")
+}
+
+/// Instância própria de um personagem dentro de uma campanha (cópia por
+/// snapshot). Alterações de HP, estresse, sanidade, itens e anotações aqui
+/// não afetam o catálogo original nem outras campanhas.
+model CampaignCharacter {
+  id                String   @id @default(cuid())
+  campaignId        String   @map("campaign_id")
+  sourceCharacterId String?  @map("source_character_id")
+  firstName         String   @map("first_name")
+  lastName          String   @default("") @map("last_name")
+  archetype         String   @default("Investigador")
+  portraitUrl       String   @default("") @map("portrait_url")
+  portraitFilter    String   @default("sepia") @map("portrait_filter")
+  /// NPC / criatura: não jogável e invisível na seleção padrão de jogadores
+  isNpc             Boolean  @default(false) @map("is_npc")
+  /// Cópia completa da ficha (CharacterSheetState) desta campanha
+  snapshotJson      Json     @map("snapshot_json")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  campaign Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  source   Character?          @relation("CampaignCharacterSource", fields: [sourceCharacterId], references: [id], onDelete: SetNull)
+  members  CampaignMember[]
+  sessions CampaignSession[]
+  grants   PendingGrant[]
+
+  @@index([campaignId])
+  @@map("campaign_characters")
 }
 
 model CampaignMember {
@@ -80,17 +121,84 @@ model CampaignMember {
   role        CampaignRole
   slotIndex   Int          @map("slot_index")
   isReady     Boolean      @default(false) @map("is_ready")
+  /// Vínculo legado com o catálogo global (mantido por compatibilidade)
   characterId String?      @map("character_id")
+  /// Instância de personagem desta campanha (cópia por snapshot)
+  campaignCharacterId String? @map("campaign_character_id")
   joinedAt    DateTime     @default(now()) @map("joined_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  campaign  Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  character Character?     @relation(fields: [characterId], references: [id], onDelete: SetNull)
-  notes     CampaignNote[]
+  campaign          Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  character         Character?         @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  campaignCharacter CampaignCharacter? @relation(fields: [campaignCharacterId], references: [id], onDelete: SetNull)
+  notes             CampaignNote[]
+  sessions          CampaignSession[]
 
   @@unique([campaignId, role, slotIndex])
   @@unique([campaignId, sessionId])
+  @@index([campaignCharacterId])
   @@map("campaign_members")
+}
+
+/// Trava de sessão única: um Agente só pode estar conectado por um cliente
+/// (dispositivo + aba) por campanha. Liberada por saída explícita ou timeout.
+model CampaignSession {
+  id              String   @id @default(cuid())
+  campaignId      String   @map("campaign_id")
+  /// Instância de personagem da campanha que está travada
+  campaignCharacterId String @map("campaign_character_id")
+  memberId        String   @map("member_id")
+  /// Token persistente do dono da sessão (dispositivo/navegador)
+  sessionToken    String   @map("session_token")
+  /// Identificador do cliente = sessão + aba (x-client-id)
+  clientId        String   @map("client_id")
+  lastHeartbeatAt DateTime @default(now()) @map("last_heartbeat_at")
+  expiresAt       DateTime @map("expires_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  campaign          Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignCharacter CampaignCharacter @relation(fields: [campaignCharacterId], references: [id], onDelete: Cascade)
+  member            CampaignMember    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, campaignCharacterId])
+  @@index([expiresAt])
+  @@map("campaign_sessions")
+}
+
+/// Fila de recompensas/pendências enviadas pelo Mestre para um personagem da
+/// campanha (atributo, perícia ou item). O jogador aceita ou descarta.
+model PendingGrant {
+  id                  String    @id @default(cuid())
+  campaignId          String    @map("campaign_id")
+  campaignCharacterId String    @map("campaign_character_id")
+  /// 'attribute' | 'skill' | 'item'
+  type                String
+  payloadJson         String    @default("{}") @map("payload_json")
+  /// 'pending' | 'accepted' | 'dismissed'
+  status              String    @default("pending")
+  message             String    @default("")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  resolvedAt          DateTime? @map("resolved_at")
+
+  campaign  Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  character CampaignCharacter @relation(fields: [campaignCharacterId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([campaignCharacterId, status])
+  @@map("pending_grants")
+}
+
+/// Anotações secretas do Mestre (uma por campanha).
+model GmSecretNote {
+  id         String   @id @default(cuid())
+  campaignId String   @unique @map("campaign_id")
+  content    String   @default("")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@map("campaign_gm_notes")
 }
 
 model CampaignNote {

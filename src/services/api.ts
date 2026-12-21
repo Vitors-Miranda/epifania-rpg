@@ -3,6 +3,10 @@ import type {
   CampaignMapSnapshot,
   CampaignNote,
   CampaignRole,
+  GmAccessResult,
+  GmSecretNote,
+  PendingGrant,
+  SendGrantRequest,
 } from '../types/campaign';
 import type {
   CatalogTalent,
@@ -10,34 +14,33 @@ import type {
   EquipmentItem,
 } from '../types/character';
 import type { TacticalMapState } from '../components/tactical-map/types';
+import {
+  getClientId,
+  getGmToken,
+  getSessionToken,
+  setGmToken,
+} from '../utils/session';
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ||
   '/api';
 
-const SESSION_KEY = 'epifania_session_id';
-const DISPLAY_NAME_KEY = 'epifania_display_name';
+const DISPLAY_NAME_KEY = 'argus_display_name';
+const LEGACY_DISPLAY_NAME_KEY = 'epifania_display_name';
 
 let activeCampaignIdContext: string | null = null;
 
+/** Token persistente (localStorage) que identifica o usuário sem login. */
 export function getSessionId(): string {
-  try {
-    let existing = window.sessionStorage.getItem(SESSION_KEY);
-    if (!existing) {
-      existing = `sess-${Date.now().toString(36)}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}`;
-      window.sessionStorage.setItem(SESSION_KEY, existing);
-    }
-    return existing;
-  } catch {
-    return 'sess-fallback';
-  }
+  return getSessionToken();
 }
 
 export function getStoredDisplayName(): string {
   try {
-    return window.sessionStorage.getItem(DISPLAY_NAME_KEY) || '';
+    const stored = window.localStorage.getItem(DISPLAY_NAME_KEY);
+    if (stored !== null) return stored;
+    // Migração do nome salvo antigamente por aba
+    return window.sessionStorage.getItem(LEGACY_DISPLAY_NAME_KEY) || '';
   } catch {
     return '';
   }
@@ -45,7 +48,7 @@ export function getStoredDisplayName(): string {
 
 export function setStoredDisplayName(name: string): void {
   try {
-    window.sessionStorage.setItem(DISPLAY_NAME_KEY, name);
+    window.localStorage.setItem(DISPLAY_NAME_KEY, name);
   } catch {
     // ignore
   }
@@ -59,21 +62,27 @@ async function requestJson<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
+  const token = getSessionToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'x-session-id': getSessionId(),
+    'x-session-token': token,
+    // Compatibilidade com versões anteriores do servidor
+    'x-session-id': token,
+    'x-client-id': getClientId(),
   };
 
   if (activeCampaignIdContext) {
     headers['x-campaign-id'] = activeCampaignIdContext;
+    const gmToken = getGmToken(activeCampaignIdContext);
+    if (gmToken) headers['x-gm-token'] = gmToken;
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
     headers: {
       ...headers,
       ...(options?.headers as Record<string, string> | undefined),
     },
-    ...options,
   });
 
   if (!response.ok) {
@@ -204,6 +213,15 @@ export async function deleteCharacter(id: string): Promise<void> {
   });
 }
 
+/** Assume a posse do Agente neste navegador (troca de dispositivo). */
+export async function claimCharacter(id: string): Promise<CharacterSheetState> {
+  const claimed = await requestJson<CharacterSheetState>(
+    `/characters/${id}/claim`,
+    { method: 'POST' }
+  );
+  return normalizeCharacterSheet(claimed);
+}
+
 // ============================================================================
 // CAMPANHAS, LOBBY, NOTAS & MAPA TÁTICO
 // ============================================================================
@@ -216,6 +234,8 @@ export async function createCampaign(payload: {
   name: string;
   displayName: string;
   joinAs?: CampaignRole;
+  gmPass?: string;
+  characterId?: string;
 }): Promise<Campaign> {
   return requestJson<Campaign>('/campaigns', {
     method: 'POST',
@@ -233,12 +253,84 @@ export async function fetchCampaign(id: string): Promise<Campaign> {
   return requestJson<Campaign>(`/campaigns/${id}`);
 }
 
+// ============================================================================
+// PERSONAGENS DA CAMPANHA (CÓPIA POR SNAPSHOT)
+// ============================================================================
+
+export async function fetchCampaignCharacters(
+  campaignId: string
+): Promise<CharacterSheetState[]> {
+  const list = await requestJson<CharacterSheetState[]>(
+    `/campaigns/${campaignId}/characters`,
+    { headers: gmHeaders(campaignId) }
+  );
+  return list.map(normalizeCharacterSheet);
+}
+
+export async function fetchCampaignCharacter(
+  campaignId: string,
+  instanceId: string
+): Promise<CharacterSheetState> {
+  const char = await requestJson<CharacterSheetState>(
+    `/campaigns/${campaignId}/characters/${instanceId}`,
+    { headers: gmHeaders(campaignId) }
+  );
+  return normalizeCharacterSheet(char);
+}
+
+export async function createCampaignCharacter(
+  campaignId: string,
+  payload: {
+    snapshot?: CharacterSheetState;
+    sourceCharacterId?: string;
+    isNpc?: boolean;
+  }
+): Promise<CharacterSheetState> {
+  const created = await requestJson<CharacterSheetState>(
+    `/campaigns/${campaignId}/characters`,
+    {
+      method: 'POST',
+      headers: gmHeaders(campaignId),
+      body: JSON.stringify(payload),
+    }
+  );
+  return normalizeCharacterSheet(created);
+}
+
+export async function updateCampaignCharacter(
+  campaignId: string,
+  instanceId: string,
+  sheet: CharacterSheetState
+): Promise<CharacterSheetState> {
+  const updated = await requestJson<CharacterSheetState>(
+    `/campaigns/${campaignId}/characters/${instanceId}`,
+    {
+      method: 'PUT',
+      headers: gmHeaders(campaignId),
+      body: JSON.stringify({ snapshot: sheet }),
+    }
+  );
+  return normalizeCharacterSheet(updated);
+}
+
+export async function deleteCampaignCharacter(
+  campaignId: string,
+  instanceId: string
+): Promise<void> {
+  await requestJson<{ ok: boolean }>(
+    `/campaigns/${campaignId}/characters/${instanceId}`,
+    { method: 'DELETE', headers: gmHeaders(campaignId) }
+  );
+}
+
 export async function joinCampaign(
   campaignId: string,
   payload: {
-    displayName: string;
-    role: CampaignRole;
+    displayName?: string;
+    role?: CampaignRole;
     slotIndex?: number;
+    characterId?: string;
+    campaignCharacterId?: string;
   }
 ): Promise<Campaign> {
   return requestJson<Campaign>(`/campaigns/${campaignId}/join`, {
@@ -272,6 +364,143 @@ export async function leaveCampaign(campaignId: string): Promise<void> {
 export async function startCampaign(campaignId: string): Promise<Campaign> {
   return requestJson<Campaign>(`/campaigns/${campaignId}/start`, {
     method: 'POST',
+    headers: gmHeaders(campaignId),
+  });
+}
+
+// ============================================================================
+// MESTRE: CHAVE/PIN, GM TOKEN, NPCs E ANOTAÇÕES SECRETAS
+// ============================================================================
+
+/** Cabeçalhos com o gm_token da campanha (quando este navegador já tem um). */
+function gmHeaders(campaignId: string): Record<string, string> {
+  const token = getGmToken(campaignId);
+  return token ? { 'x-gm-token': token } : {};
+}
+
+/**
+ * Valida a chave/PIN do Mestre no backend, que emite um novo gm_token e
+ * sobrescreve qualquer sessão de Mestre anterior. Guarda o token localmente.
+ */
+export async function requestGmAccess(
+  campaignId: string,
+  pass: string
+): Promise<Campaign> {
+  const result = await requestJson<GmAccessResult>(
+    `/campaigns/${campaignId}/gm-access`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pass }),
+    }
+  );
+  setGmToken(campaignId, result.gmToken);
+  return result.campaign;
+}
+
+export async function changeGmPass(
+  campaignId: string,
+  currentPass: string,
+  newPass: string
+): Promise<void> {
+  await requestJson<{ ok: boolean }>(`/campaigns/${campaignId}/gm-pass`, {
+    method: 'PUT',
+    headers: gmHeaders(campaignId),
+    body: JSON.stringify({ currentPass, newPass }),
+  });
+}
+
+/** Renova a trava do Agente nesta campanha (heartbeat). */
+export async function heartbeatCampaignSession(
+  campaignId: string
+): Promise<{ ok: boolean; expiresAt: string }> {
+  return requestJson<{ ok: boolean; expiresAt: string }>(
+    `/campaigns/${campaignId}/session/heartbeat`,
+    { method: 'POST' }
+  );
+}
+
+/** Libera imediatamente a trava do Agente (saída explícita da aba). */
+export async function releaseCampaignSession(
+  campaignId: string
+): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/campaigns/${campaignId}/session/release`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-session-token': getSessionToken(),
+        'x-client-id': getClientId(),
+      },
+    });
+  } catch {
+    // ignore
+  }
+}
+
+// ============================================================================
+// PENDÊNCIAS / RECOMPENSAS DO MESTRE (pending_grants)
+// ============================================================================
+
+export async function fetchPendingGrants(
+  campaignId: string
+): Promise<PendingGrant[]> {
+  return requestJson<PendingGrant[]>(`/campaigns/${campaignId}/grants`, {
+    headers: gmHeaders(campaignId),
+  });
+}
+
+export async function sendPendingGrants(
+  campaignId: string,
+  payload: SendGrantRequest
+): Promise<PendingGrant[]> {
+  return requestJson<PendingGrant[]>(`/campaigns/${campaignId}/grants`, {
+    method: 'POST',
+    headers: gmHeaders(campaignId),
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function acceptPendingGrant(
+  campaignId: string,
+  grantId: string
+): Promise<{ grant: PendingGrant; character: CharacterSheetState }> {
+  const res = await requestJson<{
+    grant: PendingGrant;
+    character: CharacterSheetState;
+  }>(`/campaigns/${campaignId}/grants/${grantId}/accept`, {
+    method: 'POST',
+    headers: gmHeaders(campaignId),
+  });
+  return { grant: res.grant, character: normalizeCharacterSheet(res.character) };
+}
+
+export async function dismissPendingGrant(
+  campaignId: string,
+  grantId: string
+): Promise<{ grant: PendingGrant }> {
+  return requestJson<{ grant: PendingGrant }>(
+    `/campaigns/${campaignId}/grants/${grantId}/dismiss`,
+    { method: 'POST', headers: gmHeaders(campaignId) }
+  );
+}
+
+export async function fetchGmSecretNote(
+  campaignId: string
+): Promise<GmSecretNote> {
+  return requestJson<GmSecretNote>(`/campaigns/${campaignId}/notes/gm`, {
+    headers: gmHeaders(campaignId),
+  });
+}
+
+export async function saveGmSecretNote(
+  campaignId: string,
+  content: string
+): Promise<GmSecretNote> {
+  return requestJson<GmSecretNote>(`/campaigns/${campaignId}/notes/gm`, {
+    method: 'PUT',
+    headers: gmHeaders(campaignId),
+    body: JSON.stringify({ content }),
   });
 }
 
@@ -287,6 +516,7 @@ export async function saveCampaignMap(
 ): Promise<CampaignMapSnapshot> {
   return requestJson<CampaignMapSnapshot>(`/campaigns/${campaignId}/map`, {
     method: 'PUT',
+    headers: gmHeaders(campaignId),
     body: JSON.stringify({ stateJson }),
   });
 }
@@ -315,15 +545,25 @@ export interface CampaignStreamHandlers {
     characterId: string;
     character: CharacterSheetState;
   }) => void;
+  onCharactersUpdated?: (payload: {
+    type?: string;
+    campaignCharacterId?: string;
+  }) => void;
+  onGmUpdated?: (payload: { type: 'npcs' | 'gm_notes' }) => void;
+  onGrantsUpdated?: (payload: {
+    type?: string;
+    grantId?: string;
+    campaignCharacterIds?: string[];
+  }) => void;
 }
 
 export function subscribeToCampaignEvents(
   campaignId: string,
   handlers: CampaignStreamHandlers
 ): () => void {
-  const sessionId = encodeURIComponent(getSessionId());
+  const sessionId = encodeURIComponent(getSessionToken());
   const source = new EventSource(
-    `${API_BASE}/campaigns/${campaignId}/events?sessionId=${sessionId}`
+    `${API_BASE}/campaigns/${campaignId}/events?sessionToken=${sessionId}&sessionId=${sessionId}`
   );
 
   source.addEventListener('lobby_updated', (ev) => {
@@ -363,6 +603,42 @@ export function subscribeToCampaignEvents(
         ...parsed,
         character: normalizeCharacterSheet(parsed.character),
       });
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('gm_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as {
+        type: 'npcs' | 'gm_notes';
+      };
+      handlers.onGmUpdated?.(parsed);
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('grants_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as {
+        type?: string;
+        grantId?: string;
+        campaignCharacterIds?: string[];
+      };
+      handlers.onGrantsUpdated?.(parsed);
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('characters_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as {
+        type?: string;
+        campaignCharacterId?: string;
+      };
+      handlers.onCharactersUpdated?.(parsed);
     } catch {
       // ignore
     }

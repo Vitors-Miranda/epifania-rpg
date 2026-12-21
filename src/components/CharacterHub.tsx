@@ -27,6 +27,11 @@ interface CharacterHubProps {
   campaignName?: string;
   campaignCode?: string;
   memberRole?: CampaignRole | null;
+  /** Mostra filtro Investigadores / NPCs e o botão "+ Novo NPC / Criatura". */
+  showNpcFilter?: boolean;
+  onCreateNpc?: () => void;
+  /** Embutido no MasterWorkspace (sem cabeçalho/tela cheia próprios). */
+  embedded?: boolean;
   onReturnToLobby?: () => void;
   onRetryConnection: () => void;
   onSelectCharacter: (character: CharacterSheetState) => void;
@@ -41,6 +46,9 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
   campaignName,
   campaignCode,
   memberRole,
+  embedded = false,
+  showNpcFilter = false,
+  onCreateNpc,
   onReturnToLobby,
   onRetryConnection,
   onSelectCharacter,
@@ -49,6 +57,17 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [npcFilter, setNpcFilter] = useState<'all' | 'playable' | 'npc'>('all');
+
+  const npcCount = characters.filter((c) => c.isNpc).length;
+  const playableCount = characters.length - npcCount;
+  const visibleCharacters = !showNpcFilter
+    ? characters
+    : npcFilter === 'npc'
+      ? characters.filter((c) => c.isNpc)
+      : npcFilter === 'playable'
+        ? characters.filter((c) => !c.isNpc)
+        : characters;
 
   const handleConfirmDelete = async (
     e: React.MouseEvent,
@@ -65,8 +84,15 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-parchment-100 text-stone-900">
+    <div
+      className={
+        embedded
+          ? 'min-h-0 flex-1 overflow-y-auto bg-parchment-100 text-stone-900'
+          : 'min-h-screen bg-parchment-100 text-stone-900'
+      }
+    >
       {/* Barra superior editorial da Agência */}
+      {!embedded && (
       <header className="border-b border-parchment-300 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
@@ -109,19 +135,22 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
           </div>
         </div>
       </header>
+      )}
 
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      <main className="mx-auto max-w-6xl px-6 py-6">
         <div className="mb-6">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-brass-600">
-            Dossiês de Campo • Expresso Argus
+            {campaignName ? 'Personagens da Campanha • Expresso Argus' : 'Dossiês de Campo • Expresso Argus'}
           </p>
           <h2 className="mt-1 font-editorial text-3xl font-semibold tracking-tight text-stone-900">
-            Seleção de Investigadores
+            {campaignName ? 'Investigadores da Campanha' : 'Seleção de Investigadores'}
           </h2>
           <p className="mt-1 text-sm text-stone-600">
             {memberRole === 'PLAYER'
               ? 'Escolha um dossiê existente ou crie um novo investigador para vincular ao seu slot e entrar diretamente no Mapa Tático.'
-              : 'Abra um dossiê salvo no banco local para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.'}
+              : campaignName
+                ? 'Abra um investigador para editar a ficha de mesa ou crie um novo no mesmo fluxo guiado. As alterações ficam salvas nesta campanha (cópia por snapshot).'
+                : 'Abra um dossiê salvo no banco local para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.'}
           </p>
         </div>
 
@@ -155,6 +184,46 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
           </div>
         )}
 
+        {/* Filtro de NPCs + criação de NPC (visão do Mestre) */}
+        {showNpcFilter && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-parchment-300 bg-white px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filtro de personagens">
+              {(
+                [
+                  ['all', `Todos (${characters.length})`],
+                  ['playable', `Investigadores (${playableCount})`],
+                  ['npc', `NPCs / Criaturas (${npcCount})`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={npcFilter === value}
+                  onClick={() => setNpcFilter(value)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    npcFilter === value
+                      ? 'border-argus-900 bg-argus-900 text-parchment-50'
+                      : 'border-parchment-300 bg-parchment-50 text-stone-700 hover:bg-parchment-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {onCreateNpc && (
+              <button
+                type="button"
+                onClick={onCreateNpc}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-argus-900/20 bg-argus-900 px-3.5 py-2 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800"
+              >
+                <Plus className="h-4 w-4 text-brass-400" />
+                Novo NPC / Criatura
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Grade de Dossiês + Card de Novo Investigador */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {/* Card em destaque: + Criar Novo Investigador */}
@@ -182,7 +251,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
               </div>
             </div>
           ) : (
-            characters.map((char) => {
+            visibleCharacters.map((char) => {
               const charId = char.id ?? '';
               const fullName = getFullName(
                 char.identity.firstName,
@@ -208,7 +277,9 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                       onSelectCharacter(char);
                     }
                   }}
-                  className="group relative flex min-h-[250px] cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-parchment-300 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-argus-700/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-argus-700"
+                  className={`group relative flex min-h-[250px] cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-argus-700/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-argus-700 ${
+                    char.isNpc ? 'border-rose-300' : 'border-parchment-300'
+                  }`}
                 >
                   {/* Cabeçalho escuro estilo dossiê Argus */}
                   <div className="flex items-center gap-3.5 bg-argus-900 px-5 py-4 text-parchment-50">
@@ -231,11 +302,17 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-brass-400">
-                          Chave: {char.keyAttribute}
+                          {char.isNpc ? 'NPC • não jogável' : `Chave: ${char.keyAttribute}`}
                         </span>
-                        <span className="font-mono text-[10px] text-parchment-300/80">
-                          ${char.moneyBalance}
-                        </span>
+                        {char.isNpc ? (
+                          <span className="rounded-full border border-rose-400/50 bg-rose-500/20 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-rose-200">
+                            NPC
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[10px] text-parchment-300/80">
+                            ${char.moneyBalance}
+                          </span>
+                        )}
                       </div>
                       <h3 className="truncate font-editorial text-lg font-semibold text-white">
                         {fullName}

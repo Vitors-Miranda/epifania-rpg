@@ -26,6 +26,11 @@ export const NAV_ITEMS: {
     subtitle: 'Loja de suprimentos, carga máxima e inventário do agente',
   },
   {
+    id: 'inventario',
+    label: 'Inventário',
+    subtitle: 'Itens do agente: em cena, usar e remover',
+  },
+  {
     id: 'identidade',
     label: 'Identidade',
     subtitle: 'Dossiê 1930, vínculo, traços e conexões',
@@ -34,5 +39,10 @@ export const NAV_ITEMS: {
     id: 'mapa',
     label: 'Mapa Tático',
     subtitle: 'Mesa VTT do Mestre, grid, tokens e Fog of War',
+  },
+  {
+    id: 'gm',
+    label: 'Mesa do Mestre',
+    subtitle: 'Anotações secretas e chave do Mestre',
   },
 ];

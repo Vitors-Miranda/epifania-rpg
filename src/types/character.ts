@@ -34,6 +34,8 @@ export interface EquipmentItem {
 export interface InventoryEntry {
   itemId: string;
   quantity: number;
+  /** Item em cena/equipado (aba Inventário). */
+  equipped?: boolean;
 }
 
 export interface CatalogTalent {
@@ -96,6 +98,11 @@ export interface CharacterIdentity {
 
 export interface CharacterSheetState {
   id?: string;
+  /** Instância de campanha: NPC/criatura (não jogável). */
+  isNpc?: boolean;
+  /** Instância de campanha: personagem do catálogo que originou a cópia. */
+  sourceCharacterId?: string | null;
+  campaignId?: string;
   identity: CharacterIdentity;
   attributes: AttributesMap;
   keyAttribute: AttributeKey;
@@ -119,8 +126,10 @@ export type NavTabId =
   | 'atributos'
   | 'especialidades'
   | 'equipamento'
+  | 'inventario'
   | 'identidade'
-  | 'mapa';
+  | 'mapa'
+  | 'gm';
 
 export type IdentitySubTab = 'identificacao' | 'tracos';
 
