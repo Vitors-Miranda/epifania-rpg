@@ -4,6 +4,7 @@ import {
   Backpack,
   FileText,
   IdCard,
+  Map as MapIcon,
   Shield,
   Sparkles,
   UserRound,
@@ -29,6 +30,7 @@ const TAB_ICONS: Record<NavTabId, React.ComponentType<{ className?: string }>> =
   especialidades: Sparkles,
   equipamento: Backpack,
   identidade: IdCard,
+  mapa: MapIcon,
 };
 
 function getInitials(firstName: string, lastName: string): string {
@@ -61,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : 'sepia-[0.82] contrast-110 brightness-95';
 
   return (
-    <aside className="flex w-full shrink-0 flex-col justify-between border-b border-parchment-300 bg-parchment-100/90 lg:w-64 lg:border-b-0 lg:border-r">
+    <aside className="flex w-full shrink-0 flex-col justify-between border-b border-parchment-300 bg-parchment-100/90 lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <div>
         {/* Card do Personagem + Botão Trocar Investigador */}
         <div className="space-y-2 border-b border-parchment-300/80 p-3.5">
@@ -107,12 +109,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Navegação Principal em 5 Abas */}
+        {/* Navegação Principal */}
         <div className="p-3">
           <p className="mb-2 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-400">
             Navegação Principal
           </p>
-          <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 lg:grid-cols-1">
+          <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-6 lg:grid-cols-1">
             {NAV_ITEMS.map((item) => {
               const Icon = TAB_ICONS[item.id];
               const isActive = activeTab === item.id;

@@ -1,21 +1,77 @@
 import type {
+  Campaign,
+  CampaignMapSnapshot,
+  CampaignNote,
+  CampaignRole,
+} from '../types/campaign';
+import type {
   CatalogTalent,
   CharacterSheetState,
   EquipmentItem,
 } from '../types/character';
+import type { TacticalMapState } from '../components/tactical-map/types';
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ||
   '/api';
 
+const SESSION_KEY = 'epifania_session_id';
+const DISPLAY_NAME_KEY = 'epifania_display_name';
+
+let activeCampaignIdContext: string | null = null;
+
+export function getSessionId(): string {
+  try {
+    let existing = window.sessionStorage.getItem(SESSION_KEY);
+    if (!existing) {
+      existing = `sess-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
+      window.sessionStorage.setItem(SESSION_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return 'sess-fallback';
+  }
+}
+
+export function getStoredDisplayName(): string {
+  try {
+    return window.sessionStorage.getItem(DISPLAY_NAME_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredDisplayName(name: string): void {
+  try {
+    window.sessionStorage.setItem(DISPLAY_NAME_KEY, name);
+  } catch {
+    // ignore
+  }
+}
+
+export function setActiveCampaignContext(campaignId: string | null): void {
+  activeCampaignIdContext = campaignId;
+}
+
 async function requestJson<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-session-id': getSessionId(),
+  };
+
+  if (activeCampaignIdContext) {
+    headers['x-campaign-id'] = activeCampaignIdContext;
+  }
+
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
-      'Content-Type': 'application/json',
-      ...(options?.headers ?? {}),
+      ...headers,
+      ...(options?.headers as Record<string, string> | undefined),
     },
     ...options,
   });
@@ -106,8 +162,13 @@ function normalizeCharacterSheet(
   };
 }
 
-export async function fetchCharacters(): Promise<CharacterSheetState[]> {
-  const list = await requestJson<CharacterSheetState[]>('/characters');
+export async function fetchCharacters(
+  campaignId?: string
+): Promise<CharacterSheetState[]> {
+  const qs = campaignId
+    ? `?campaignId=${encodeURIComponent(campaignId)}`
+    : '';
+  const list = await requestJson<CharacterSheetState[]>(`/characters${qs}`);
   return list.map(normalizeCharacterSheet);
 }
 
@@ -141,4 +202,173 @@ export async function deleteCharacter(id: string): Promise<void> {
   await requestJson<{ ok: boolean }>(`/characters/${id}`, {
     method: 'DELETE',
   });
+}
+
+// ============================================================================
+// CAMPANHAS, LOBBY, NOTAS & MAPA TÁTICO
+// ============================================================================
+
+export async function fetchCampaigns(): Promise<Campaign[]> {
+  return requestJson<Campaign[]>('/campaigns');
+}
+
+export async function createCampaign(payload: {
+  name: string;
+  displayName: string;
+  joinAs?: CampaignRole;
+}): Promise<Campaign> {
+  return requestJson<Campaign>('/campaigns', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchCampaignByCode(code: string): Promise<Campaign> {
+  return requestJson<Campaign>(
+    `/campaigns/code/${encodeURIComponent(code.trim().toUpperCase())}`
+  );
+}
+
+export async function fetchCampaign(id: string): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${id}`);
+}
+
+export async function joinCampaign(
+  campaignId: string,
+  payload: {
+    displayName: string;
+    role: CampaignRole;
+    slotIndex?: number;
+  }
+): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${campaignId}/join`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateMyCampaignMember(
+  campaignId: string,
+  patch: {
+    displayName?: string;
+    role?: CampaignRole;
+    slotIndex?: number;
+    isReady?: boolean;
+    characterId?: string | null;
+  }
+): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${campaignId}/members/me`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function leaveCampaign(campaignId: string): Promise<void> {
+  await requestJson<{ ok: boolean }>(`/campaigns/${campaignId}/leave`, {
+    method: 'POST',
+  });
+}
+
+export async function startCampaign(campaignId: string): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${campaignId}/start`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchCampaignMap(
+  campaignId: string
+): Promise<CampaignMapSnapshot> {
+  return requestJson<CampaignMapSnapshot>(`/campaigns/${campaignId}/map`);
+}
+
+export async function saveCampaignMap(
+  campaignId: string,
+  stateJson: TacticalMapState
+): Promise<CampaignMapSnapshot> {
+  return requestJson<CampaignMapSnapshot>(`/campaigns/${campaignId}/map`, {
+    method: 'PUT',
+    body: JSON.stringify({ stateJson }),
+  });
+}
+
+export async function fetchMyCampaignNote(
+  campaignId: string
+): Promise<CampaignNote> {
+  return requestJson<CampaignNote>(`/campaigns/${campaignId}/notes/me`);
+}
+
+export async function saveMyCampaignNote(
+  campaignId: string,
+  content: string
+): Promise<CampaignNote> {
+  return requestJson<CampaignNote>(`/campaigns/${campaignId}/notes/me`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  });
+}
+
+export interface CampaignStreamHandlers {
+  onLobbyUpdated?: (campaign: Campaign) => void;
+  onCampaignStarted?: (campaign: Campaign) => void;
+  onMapUpdated?: (snapshot: CampaignMapSnapshot) => void;
+  onCharacterUpdated?: (payload: {
+    characterId: string;
+    character: CharacterSheetState;
+  }) => void;
+}
+
+export function subscribeToCampaignEvents(
+  campaignId: string,
+  handlers: CampaignStreamHandlers
+): () => void {
+  const sessionId = encodeURIComponent(getSessionId());
+  const source = new EventSource(
+    `${API_BASE}/campaigns/${campaignId}/events?sessionId=${sessionId}`
+  );
+
+  source.addEventListener('lobby_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as Campaign;
+      handlers.onLobbyUpdated?.(parsed);
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('campaign_started', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as Campaign;
+      handlers.onCampaignStarted?.(parsed);
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('map_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as CampaignMapSnapshot;
+      handlers.onMapUpdated?.(parsed);
+    } catch {
+      // ignore
+    }
+  });
+
+  source.addEventListener('character_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as {
+        characterId: string;
+        character: CharacterSheetState;
+      };
+      handlers.onCharacterUpdated?.({
+        ...parsed,
+        character: normalizeCharacterSheet(parsed.character),
+      });
+    } catch {
+      // ignore
+    }
+  });
+
+  return () => {
+    source.close();
+  };
 }

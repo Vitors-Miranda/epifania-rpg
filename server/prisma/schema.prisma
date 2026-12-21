@@ -34,14 +34,91 @@ model Character {
   darkSecret         String   @default("") @map("dark_secret")
   darkSecretHidden   Boolean  @default(true) @map("dark_secret_hidden")
   bigDream           String   @default("") @map("big_dream")
+  ownerSessionId     String?  @map("owner_session_id")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  skills    CharacterSkill[]
-  items     CharacterItem[]
-  abilities CharacterAbility[]
+  skills          CharacterSkill[]
+  items           CharacterItem[]
+  abilities       CharacterAbility[]
+  campaignMembers CampaignMember[]
+  campaignNotes   CampaignNote[]
 
   @@map("characters")
+}
+
+enum CampaignStatus {
+  LOBBY
+  ACTIVE
+}
+
+enum CampaignRole {
+  MASTER
+  PLAYER
+}
+
+model Campaign {
+  id        String         @id @default(cuid())
+  name      String
+  code      String         @unique
+  status    CampaignStatus @default(LOBBY)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  members     CampaignMember[]
+  notes       CampaignNote[]
+  tacticalMap TacticalMapState?
+
+  @@map("campaigns")
+}
+
+model CampaignMember {
+  id          String       @id @default(cuid())
+  campaignId  String       @map("campaign_id")
+  sessionId   String       @map("session_id")
+  displayName String       @map("display_name")
+  role        CampaignRole
+  slotIndex   Int          @map("slot_index")
+  isReady     Boolean      @default(false) @map("is_ready")
+  characterId String?      @map("character_id")
+  joinedAt    DateTime     @default(now()) @map("joined_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  campaign  Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  character Character?     @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  notes     CampaignNote[]
+
+  @@unique([campaignId, role, slotIndex])
+  @@unique([campaignId, sessionId])
+  @@map("campaign_members")
+}
+
+model CampaignNote {
+  id          String   @id @default(cuid())
+  campaignId  String   @map("campaign_id")
+  memberId    String   @map("member_id")
+  characterId String?  @map("character_id")
+  content     String   @default("")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  campaign  Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  member    CampaignMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  character Character?     @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, memberId])
+  @@map("campaign_notes")
+}
+
+model TacticalMapState {
+  id         String   @id @default(cuid())
+  campaignId String   @unique @map("campaign_id")
+  stateJson  Json     @map("state_json")
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@map("tactical_map_states")
 }
 
 model CharacterSkill {

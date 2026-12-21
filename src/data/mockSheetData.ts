@@ -30,4 +30,9 @@ export const NAV_ITEMS: {
     label: 'Identidade',
     subtitle: 'Dossiê 1930, vínculo, traços e conexões',
   },
+  {
+    id: 'mapa',
+    label: 'Mapa Tático',
+    subtitle: 'Mesa VTT do Mestre, grid, tokens e Fog of War',
+  },
 ];

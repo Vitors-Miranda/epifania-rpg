@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
 import { campaignConfig, type AttributeKey } from './config/campaignConfig';
 import { AtributosTab } from './components/AtributosTab';
+import { CampaignHome } from './components/CampaignHome';
+import { CampaignLobby } from './components/CampaignLobby';
 import { CharacterHub } from './components/CharacterHub';
 import { EquipamentoTab } from './components/EquipamentoTab';
 import { EspecialidadesTab } from './components/EspecialidadesTab';
@@ -9,17 +11,39 @@ import { FichaTab } from './components/FichaTab';
 import { IdentidadeTab } from './components/IdentidadeTab';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { Sidebar } from './components/Sidebar';
+import { PlayerFloatingDock } from './components/tactical-map/PlayerFloatingDock';
+import { TacticalMapTab } from './components/tactical-map/TacticalMapTab';
+import type { TacticalMapState } from './components/tactical-map/types';
+import { useMapEngine } from './components/tactical-map/useMapEngine';
 import { TopNavbar } from './components/TopNavbar';
 import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
 import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
 import {
+  createCampaign,
   createCatalogItem,
   createCharacter,
   deleteCharacter,
+  fetchCampaign,
+  fetchCampaignByCode,
+  fetchCampaignMap,
+  fetchCampaigns,
   fetchCatalog,
   fetchCharacters,
+  fetchMyCampaignNote,
+  getSessionId,
+  getStoredDisplayName,
+  joinCampaign,
+  leaveCampaign,
+  saveCampaignMap,
+  saveMyCampaignNote,
+  setActiveCampaignContext,
+  setStoredDisplayName,
+  startCampaign,
+  subscribeToCampaignEvents,
   updateCharacter,
+  updateMyCampaignMember,
 } from './services/api';
+import type { Campaign, CampaignRole } from './types/campaign';
 import type {
   AcquiredTalent,
   CatalogTalent,
@@ -47,7 +71,13 @@ interface ToastState {
   tone: 'info' | 'success';
 }
 
-type AppViewMode = 'hub' | 'onboarding' | 'sheet';
+type AppViewMode =
+  | 'campaigns'
+  | 'lobby'
+  | 'hub'
+  | 'onboarding'
+  | 'sheet'
+  | 'player-map';
 
 const TAB_HEADER_COPY: Record<
   NavTabId,
@@ -77,16 +107,27 @@ const TAB_HEADER_COPY: Record<
     eyebrow: `Dossiê Investigativo • ${campaignConfig.ERA}`,
     title: 'Identidade do Agente',
   },
+  mapa: {
+    eyebrow: `Visão do Mestre (VTT) • ${campaignConfig.ERA}`,
+    title: 'Mapa Tático',
+  },
 };
 
 export function App() {
-  const [viewMode, setViewMode] = useState<AppViewMode>('hub');
+  const [viewMode, setViewMode] = useState<AppViewMode>('campaigns');
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [activeCampaign, setActiveCampaign] = useState<Campaign | null>(null);
+  const [displayName, setDisplayName] = useState<string>(
+    () => getStoredDisplayName() || 'Investigador Argus'
+  );
+  const [isLoadingCampaigns, setIsLoadingCampaigns] = useState<boolean>(true);
+
   const [characters, setCharacters] = useState<CharacterSheetState[]>([]);
   const [catalogItems, setCatalogItems] =
     useState<EquipmentItem[]>(EQUIPMENT_CATALOG);
   const [catalogAbilities, setCatalogAbilities] =
     useState<CatalogTalent[]>(SPECIALTIES_CATALOG);
-  const [isLoadingHub, setIsLoadingHub] = useState<boolean>(true);
+  const [isLoadingHub, setIsLoadingHub] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
   const [sheet, setSheet] = useState<CharacterSheetState>(() =>
@@ -100,8 +141,23 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [overloadAlert, setOverloadAlert] = useState<string | null>(null);
 
+  // Notas do Jogador na Campanha
+  const [playerNote, setPlayerNote] = useState<string>('');
+  const [isSavingNote, setIsSavingNote] = useState<boolean>(false);
+  const [noteSavedAt, setNoteSavedAt] = useState<string | null>(null);
+  const skipNextNoteSaveRef = useRef<boolean>(true);
+  const lastSavedNoteRef = useRef<string>('');
+
+  const mapEngine = useMapEngine();
+  const { loadMapState } = mapEngine;
+
   const skipNextAutoSaveRef = useRef<boolean>(true);
   const lastSavedJsonRef = useRef<string>('');
+  const skipNextMapSaveRef = useRef<boolean>(true);
+  const lastSavedMapContentRef = useRef<string>('');
+
+  const currentMember = activeCampaign?.currentMember ?? null;
+  const currentRole: CampaignRole | null = currentMember?.role ?? null;
 
   const showToast = useCallback(
     (message: string, tone: 'info' | 'success' = 'info') => {
@@ -110,12 +166,37 @@ export function App() {
     []
   );
 
-  const loadHubData = useCallback(async () => {
+  const handleChangeDisplayName = useCallback((name: string) => {
+    setDisplayName(name);
+    setStoredDisplayName(name);
+  }, []);
+
+  const loadInitialData = useCallback(async () => {
+    setIsLoadingCampaigns(true);
+    setApiError(null);
+    try {
+      const [campsRes, catRes] = await Promise.all([
+        fetchCampaigns(),
+        fetchCatalog(),
+      ]);
+      setCampaigns(campsRes);
+      if (catRes.items.length > 0) setCatalogItems(catRes.items);
+      if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
+    } catch (err) {
+      setApiError(
+        err instanceof Error ? err.message : 'Servidor backend indisponível.'
+      );
+    } finally {
+      setIsLoadingCampaigns(false);
+    }
+  }, []);
+
+  const loadHubData = useCallback(async (campaignId?: string) => {
     setIsLoadingHub(true);
     setApiError(null);
     try {
       const [charsRes, catRes] = await Promise.all([
-        fetchCharacters(),
+        fetchCharacters(campaignId),
         fetchCatalog(),
       ]);
       setCharacters(charsRes);
@@ -131,12 +212,73 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadHubData();
-  }, [loadHubData]);
+    void loadInitialData();
+  }, [loadInitialData]);
 
-  // Auto-save debounced para o PostgreSQL quando estiver editando uma ficha com id
+  // Sincronização em tempo real via SSE enquanto houver campanha ativa
   useEffect(() => {
-    if (viewMode !== 'sheet' || !sheet.id) return;
+    if (!activeCampaign?.id) return;
+    const campaignId = activeCampaign.id;
+    const mySessionId = getSessionId();
+
+    const attachMyMember = (camp: Campaign): Campaign => ({
+      ...camp,
+      currentMember:
+        camp.members.find((m) => m.sessionId === mySessionId) ??
+        camp.currentMember ??
+        null,
+    });
+
+    const unsubscribe = subscribeToCampaignEvents(campaignId, {
+      onLobbyUpdated: (updated) => {
+        setActiveCampaign(attachMyMember(updated));
+      },
+      onCampaignStarted: (updated) => {
+        const synced = attachMyMember(updated);
+        setActiveCampaign(synced);
+        if (synced.currentMember?.role === 'PLAYER') {
+          showToast(
+            'O Mestre iniciou a campanha! Clique em "Entrar na Mesa".',
+            'success'
+          );
+        }
+      },
+      onMapUpdated: (snapshot) => {
+        // Apenas jogadores (ou outra aba observando) aplicam atualização remota do mapa
+        setActiveCampaign((curr) => {
+          if (curr?.currentMember?.role === 'PLAYER') {
+            skipNextMapSaveRef.current = true;
+            loadMapState(
+              snapshot.stateJson as Partial<TacticalMapState>,
+              { preserveCamera: true }
+            );
+          }
+          return curr;
+        });
+      },
+      onCharacterUpdated: ({ characterId, character }) => {
+        setCharacters((prev) =>
+          prev.map((c) => (c.id === characterId ? character : c))
+        );
+        setSheet((prev) => {
+          if (prev.id === characterId) {
+            skipNextAutoSaveRef.current = true;
+            lastSavedJsonRef.current = JSON.stringify(character);
+            return character;
+          }
+          return prev;
+        });
+      },
+    });
+
+    return () => unsubscribe();
+  }, [activeCampaign?.id, loadMapState, showToast]);
+
+  // Auto-save debounced da Ficha no PostgreSQL (tanto na ficha completa do Mestre quanto no Floating Dock do Jogador)
+  useEffect(() => {
+    if ((viewMode !== 'sheet' && viewMode !== 'player-map') || !sheet.id) {
+      return;
+    }
 
     if (skipNextAutoSaveRef.current) {
       skipNextAutoSaveRef.current = false;
@@ -167,6 +309,72 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [sheet, viewMode, showToast]);
 
+  // Auto-save debounced do Mapa Tático (exclusivo do MASTER)
+  useEffect(() => {
+    if (
+      !activeCampaign?.id ||
+      currentRole !== 'MASTER' ||
+      (viewMode !== 'sheet' && viewMode !== 'hub')
+    ) {
+      return;
+    }
+
+    const { camera: _ignoredCam, ...mapContentWithoutCamera } = mapEngine.state;
+    const serializedContent = JSON.stringify(mapContentWithoutCamera);
+
+    if (skipNextMapSaveRef.current) {
+      skipNextMapSaveRef.current = false;
+      lastSavedMapContentRef.current = serializedContent;
+      return;
+    }
+
+    if (serializedContent === lastSavedMapContentRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        await saveCampaignMap(activeCampaign.id, mapEngine.state);
+        lastSavedMapContentRef.current = serializedContent;
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `Erro ao sincronizar mapa: ${err.message}`
+            : 'Falha ao salvar Mapa Tático.',
+          'info'
+        );
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [activeCampaign?.id, currentRole, viewMode, mapEngine.state, showToast]);
+
+  // Auto-save debounced das Anotações do Jogador
+  useEffect(() => {
+    if (!activeCampaign?.id || viewMode !== 'player-map') return;
+
+    if (skipNextNoteSaveRef.current) {
+      skipNextNoteSaveRef.current = false;
+      lastSavedNoteRef.current = playerNote;
+      return;
+    }
+
+    if (playerNote === lastSavedNoteRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      setIsSavingNote(true);
+      try {
+        const saved = await saveMyCampaignNote(activeCampaign.id, playerNote);
+        lastSavedNoteRef.current = playerNote;
+        setNoteSavedAt(saved.updatedAt);
+      } catch {
+        // silent fallback
+      } finally {
+        setIsSavingNote(false);
+      }
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [activeCampaign?.id, playerNote, viewMode]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 3500);
@@ -188,8 +396,178 @@ export function App() {
     [sheet.attributes]
   );
 
-  // Navegação Hub <-> Onboarding <-> Ficha
-  const handleSelectCharacter = (selected: CharacterSheetState) => {
+  // =========================================================================
+  // NAVEGAÇÃO: CAMPANHAS -> LOBBY -> HUB/ONBOARDING -> MESA
+  // =========================================================================
+  const syncMapFromCampaign = useCallback(
+    async (campaignId: string) => {
+      try {
+        const snapshot = await fetchCampaignMap(campaignId);
+        skipNextMapSaveRef.current = true;
+        loadMapState(
+          snapshot.stateJson as Partial<TacticalMapState>
+        );
+      } catch {
+        // mantém estado padrão caso erro
+      }
+    },
+    [loadMapState]
+  );
+
+  const handleCreateCampaign = async (payload: {
+    name: string;
+    displayName: string;
+    joinAs: CampaignRole;
+  }) => {
+    const created = await createCampaign(payload);
+    setActiveCampaignContext(created.id);
+    setActiveCampaign(created);
+    await syncMapFromCampaign(created.id);
+    setViewMode('lobby');
+    showToast(`Sala "${created.name}" criada! Código: ${created.code}`, 'success');
+  };
+
+  const handleJoinCampaignByCode = async (code: string, name: string) => {
+    const found = await fetchCampaignByCode(code);
+    const joined = await joinCampaign(found.id, {
+      displayName: name,
+      role: 'PLAYER',
+    });
+    setActiveCampaignContext(joined.id);
+    setActiveCampaign(joined);
+    await syncMapFromCampaign(joined.id);
+    setViewMode('lobby');
+  };
+
+  const handleEnterExistingCampaign = async (camp: Campaign) => {
+    let resolved = camp;
+    if (!camp.currentMember) {
+      resolved = await joinCampaign(camp.id, {
+        displayName: displayName.trim() || 'Investigador Argus',
+        role: camp.playerCount < 7 ? 'PLAYER' : 'MASTER',
+      });
+    } else {
+      resolved = await fetchCampaign(camp.id);
+    }
+    setActiveCampaignContext(resolved.id);
+    setActiveCampaign(resolved);
+    await syncMapFromCampaign(resolved.id);
+    setViewMode('lobby');
+  };
+
+  const handleSwitchLobbySlot = async (
+    role: CampaignRole,
+    slotIndex?: number
+  ) => {
+    if (!activeCampaign) return;
+    const updated = await updateMyCampaignMember(activeCampaign.id, {
+      role,
+      slotIndex,
+    });
+    setActiveCampaign(updated);
+  };
+
+  const handleToggleReady = async () => {
+    if (!activeCampaign || !currentMember) return;
+    const updated = await updateMyCampaignMember(activeCampaign.id, {
+      isReady: !currentMember.isReady,
+    });
+    setActiveCampaign(updated);
+  };
+
+  const handleLobbyDisplayNameChange = async (nextName: string) => {
+    handleChangeDisplayName(nextName);
+    if (!activeCampaign || !currentMember) return;
+    try {
+      const updated = await updateMyCampaignMember(activeCampaign.id, {
+        displayName: nextName,
+      });
+      setActiveCampaign(updated);
+    } catch {
+      // ignora enquanto digita
+    }
+  };
+
+  const handleLeaveLobby = async () => {
+    if (activeCampaign) {
+      try {
+        await leaveCampaign(activeCampaign.id);
+      } catch {
+        // ignore
+      }
+    }
+    setActiveCampaignContext(null);
+    setActiveCampaign(null);
+    setViewMode('campaigns');
+    void loadInitialData();
+  };
+
+  const handleStartOrEnterTable = async () => {
+    if (!activeCampaign || !currentMember) return;
+
+    let campaignState = activeCampaign;
+    if (currentMember.role === 'MASTER' && activeCampaign.status === 'LOBBY') {
+      campaignState = await startCampaign(activeCampaign.id);
+      setActiveCampaign(campaignState);
+    }
+
+    await Promise.all([
+      loadHubData(campaignState.id),
+      syncMapFromCampaign(campaignState.id),
+    ]);
+
+    setViewMode('hub');
+  };
+
+  const enterPlayerMapWithCharacter = async (selected: CharacterSheetState) => {
+    if (!activeCampaign) return;
+
+    if (selected.id) {
+      const updatedCamp = await updateMyCampaignMember(activeCampaign.id, {
+        characterId: selected.id,
+      });
+      setActiveCampaign(updatedCamp);
+    }
+
+    await syncMapFromCampaign(activeCampaign.id);
+
+    try {
+      const note = await fetchMyCampaignNote(activeCampaign.id);
+      skipNextNoteSaveRef.current = true;
+      lastSavedNoteRef.current = note.content;
+      setPlayerNote(note.content);
+      setNoteSavedAt(note.updatedAt);
+    } catch {
+      skipNextNoteSaveRef.current = true;
+      setPlayerNote('');
+    }
+
+    skipNextAutoSaveRef.current = true;
+    setSheet(selected);
+    setOverloadAlert(null);
+    setViewMode('player-map');
+  };
+
+  // Navegação Hub <-> Onboarding <-> Ficha / Mapa
+  const handleSelectCharacter = async (selected: CharacterSheetState) => {
+    if (currentRole === 'PLAYER' && activeCampaign) {
+      try {
+        await enterPlayerMapWithCharacter(selected);
+        showToast(
+          `Conectado ao Mapa Tático como ${getFullName(selected.identity.firstName, selected.identity.lastName)}.`,
+          'success'
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Erro ao vincular investigador à campanha.',
+          'info'
+        );
+      }
+      return;
+    }
+
     skipNextAutoSaveRef.current = true;
     setSheet(selected);
     setActiveTab('ficha');
@@ -211,7 +589,26 @@ export function App() {
       }
     }
     setViewMode('hub');
-    void loadHubData();
+    void loadHubData(activeCampaign?.id);
+  };
+
+  const handleReturnToLobby = async () => {
+    if (sheet.id && (viewMode === 'sheet' || viewMode === 'player-map')) {
+      try {
+        await updateCharacter(sheet.id, sheet);
+      } catch {
+        // ignore
+      }
+    }
+    if (activeCampaign?.id) {
+      try {
+        const refreshed = await fetchCampaign(activeCampaign.id);
+        setActiveCampaign(refreshed);
+      } catch {
+        // ignore
+      }
+    }
+    setViewMode('lobby');
   };
 
   const handleDeleteCharacter = async (id: string) => {
@@ -223,6 +620,16 @@ export function App() {
   const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
     const created = await createCharacter(newSheet);
     setCharacters((prev) => [created, ...prev]);
+
+    if (currentRole === 'PLAYER' && activeCampaign) {
+      await enterPlayerMapWithCharacter(created);
+      showToast(
+        `${getFullName(created.identity.firstName, created.identity.lastName)} criado e vinculado ao Mapa Tático.`,
+        'success'
+      );
+      return;
+    }
+
     skipNextAutoSaveRef.current = true;
     setSheet(created);
     setActiveTab('ficha');
@@ -728,6 +1135,61 @@ export function App() {
     sheet.identity.lastName
   );
 
+  const toastPortal = toast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition ${
+        toast.tone === 'success'
+          ? 'border-argus-600/30 bg-argus-900 text-parchment-50'
+          : 'border-parchment-300 bg-white text-stone-800'
+      }`}
+    >
+      {toast.tone === 'success' ? (
+        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+      ) : (
+        <Info className="h-4 w-4 text-brass-500" />
+      )}
+      <span>{toast.message}</span>
+    </div>
+  ) : null;
+
+  if (viewMode === 'campaigns') {
+    return (
+      <>
+        <CampaignHome
+          campaigns={campaigns}
+          isLoading={isLoadingCampaigns}
+          apiError={apiError}
+          displayName={displayName}
+          onChangeDisplayName={handleChangeDisplayName}
+          onRetryConnection={() => void loadInitialData()}
+          onCreateCampaign={handleCreateCampaign}
+          onJoinByCode={handleJoinCampaignByCode}
+          onEnterCampaign={handleEnterExistingCampaign}
+        />
+        {toastPortal}
+      </>
+    );
+  }
+
+  if (viewMode === 'lobby' && activeCampaign) {
+    return (
+      <>
+        <CampaignLobby
+          campaign={activeCampaign}
+          displayName={displayName}
+          onChangeDisplayName={handleLobbyDisplayNameChange}
+          onSwitchSlot={handleSwitchLobbySlot}
+          onToggleReady={handleToggleReady}
+          onStartOrEnterTable={handleStartOrEnterTable}
+          onLeaveLobby={handleLeaveLobby}
+        />
+        {toastPortal}
+      </>
+    );
+  }
+
   if (viewMode === 'hub') {
     return (
       <>
@@ -735,29 +1197,18 @@ export function App() {
           characters={characters}
           isLoading={isLoadingHub}
           apiError={apiError}
-          onRetryConnection={() => void loadHubData()}
-          onSelectCharacter={handleSelectCharacter}
+          campaignName={activeCampaign?.name}
+          campaignCode={activeCampaign?.code}
+          memberRole={currentRole}
+          onReturnToLobby={
+            activeCampaign ? () => void handleReturnToLobby() : undefined
+          }
+          onRetryConnection={() => void loadHubData(activeCampaign?.id)}
+          onSelectCharacter={(char) => void handleSelectCharacter(char)}
           onStartOnboarding={() => setViewMode('onboarding')}
           onDeleteCharacter={handleDeleteCharacter}
         />
-        {toast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition ${
-              toast.tone === 'success'
-                ? 'border-argus-600/30 bg-argus-900 text-parchment-50'
-                : 'border-parchment-300 bg-white text-stone-800'
-            }`}
-          >
-            {toast.tone === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-            ) : (
-              <Info className="h-4 w-4 text-brass-500" />
-            )}
-            <span>{toast.message}</span>
-          </div>
-        )}
+        {toastPortal}
       </>
     );
   }
@@ -773,14 +1224,70 @@ export function App() {
     );
   }
 
+  // Visão exclusiva do Jogador (Mapa Tático somente leitura + Floating Dock)
+  if (viewMode === 'player-map') {
+    return (
+      <div className="flex h-screen flex-col overflow-hidden bg-zinc-950 text-stone-900">
+        <TopNavbar
+          usedPoints={usedPoints}
+          totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
+          campaignName={activeCampaign?.name}
+          campaignCode={activeCampaign?.code}
+          role="PLAYER"
+          onSwitchInvestigator={() => void handleReturnToHub()}
+          onReturnToLobby={
+            activeCampaign ? () => void handleReturnToLobby() : undefined
+          }
+        />
+
+        <main className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-zinc-950">
+          <TacticalMapTab engine={mapEngine} isReadOnly>
+            <PlayerFloatingDock
+              sheet={sheet}
+              catalogItems={catalogItems}
+              noteContent={playerNote}
+              isSavingNote={isSavingNote}
+              noteSavedAt={noteSavedAt}
+              onChangeNote={setPlayerNote}
+              onSaveNoteNow={() => {
+                if (!activeCampaign?.id) return;
+                setIsSavingNote(true);
+                void saveMyCampaignNote(activeCampaign.id, playerNote)
+                  .then((saved) => {
+                    lastSavedNoteRef.current = playerNote;
+                    setNoteSavedAt(saved.updatedAt);
+                    showToast('Anotações salvas.', 'success');
+                  })
+                  .finally(() => setIsSavingNote(false));
+              }}
+              onChangeCurrent={handleChangeCurrent}
+              onPushRoll={handlePushRoll}
+              onDomHazardSanityLoss={handleDomHazardSanityLoss}
+              onUsePride={handleUsePride}
+              onInvokeDomWithStress={handleInvokeDomWithStress}
+            />
+          </TacticalMapTab>
+        </main>
+
+        {toastPortal}
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen flex-col bg-parchment-100 text-stone-900">
+    <div className="flex h-screen flex-col overflow-hidden bg-parchment-100 text-stone-900">
       <TopNavbar
         usedPoints={usedPoints}
         totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
+        campaignName={activeCampaign?.name}
+        campaignCode={activeCampaign?.code}
+        role={currentRole}
+        onReturnToLobby={
+          activeCampaign ? () => void handleReturnToLobby() : undefined
+        }
       />
 
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
+      <div className="flex min-h-0 w-full flex-1 flex-col lg:flex-row">
         <Sidebar
           identity={sheet.identity}
           activeTab={activeTab}
@@ -792,8 +1299,14 @@ export function App() {
           equipmentCount={totalInventoryItems}
         />
 
-        <main className="flex-1 px-4 py-3 sm:px-5 sm:py-3.5">
-          {activeTab !== 'equipamento' && (
+        <main
+          className={
+            activeTab === 'mapa'
+              ? 'flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-zinc-950 p-0'
+              : 'min-h-0 min-w-0 w-full flex-1 overflow-y-auto px-6 py-5'
+          }
+        >
+          {activeTab !== 'equipamento' && activeTab !== 'mapa' && (
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-brass-600">
@@ -898,27 +1411,12 @@ export function App() {
               onChangeSubTab={setIdentitySubTab}
             />
           )}
+
+          {activeTab === 'mapa' && <TacticalMapTab engine={mapEngine} />}
         </main>
       </div>
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition ${
-            toast.tone === 'success'
-              ? 'border-argus-600/30 bg-argus-900 text-parchment-50'
-              : 'border-parchment-300 bg-white text-stone-800'
-          }`}
-        >
-          {toast.tone === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-          ) : (
-            <Info className="h-4 w-4 text-brass-500" />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
+      {toastPortal}
     </div>
   );
 }

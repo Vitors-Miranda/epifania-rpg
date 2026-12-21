@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Database,
   FolderOpen,
   Heart,
@@ -11,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { campaignConfig } from '../config/campaignConfig';
+import type { CampaignRole } from '../types/campaign';
 import type { CharacterSheetState } from '../types/character';
 import {
   calculateDerivedMaximums,
@@ -22,6 +24,10 @@ interface CharacterHubProps {
   characters: CharacterSheetState[];
   isLoading: boolean;
   apiError: string | null;
+  campaignName?: string;
+  campaignCode?: string;
+  memberRole?: CampaignRole | null;
+  onReturnToLobby?: () => void;
   onRetryConnection: () => void;
   onSelectCharacter: (character: CharacterSheetState) => void;
   onStartOnboarding: () => void;
@@ -32,6 +38,10 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
   characters,
   isLoading,
   apiError,
+  campaignName,
+  campaignCode,
+  memberRole,
+  onReturnToLobby,
   onRetryConnection,
   onSelectCharacter,
   onStartOnboarding,
@@ -60,12 +70,24 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
       <header className="border-b border-parchment-300 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
+            {onReturnToLobby && (
+              <button
+                type="button"
+                onClick={onReturnToLobby}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-parchment-300 bg-parchment-50 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-parchment-200"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Voltar ao Lobby
+              </button>
+            )}
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-argus-900 font-editorial text-lg font-bold text-brass-400 shadow-sm">
               EA
             </div>
             <div>
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-brass-600">
-                {campaignConfig.SETTING_NAME} • {campaignConfig.ERA}
+                {campaignName
+                  ? `${campaignName}${campaignCode ? ` • ${campaignCode}` : ''}`
+                  : `${campaignConfig.SETTING_NAME} • ${campaignConfig.ERA}`}
               </p>
               <h1 className="font-editorial text-xl font-semibold text-stone-900">
                 Arquivo Confidencial da Agência Argus
@@ -97,7 +119,9 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
             Seleção de Investigadores
           </h2>
           <p className="mt-1 text-sm text-stone-600">
-            Abra um dossiê salvo no banco local para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.
+            {memberRole === 'PLAYER'
+              ? 'Escolha um dossiê existente ou crie um novo investigador para vincular ao seu slot e entrar diretamente no Mapa Tático.'
+              : 'Abra um dossiê salvo no banco local para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.'}
           </p>
         </div>
 

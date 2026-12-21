@@ -119,7 +119,8 @@ export type NavTabId =
   | 'atributos'
   | 'especialidades'
   | 'equipamento'
-  | 'identidade';
+  | 'identidade'
+  | 'mapa';
 
 export type IdentitySubTab = 'identificacao' | 'tracos';
 
