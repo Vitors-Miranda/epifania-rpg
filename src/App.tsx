@@ -370,7 +370,7 @@ export function App() {
       } finally {
         setIsSavingNote(false);
       }
-    }, 600);
+    }, 1000);
 
     return () => window.clearTimeout(timer);
   }, [activeCampaign?.id, playerNote, viewMode]);
@@ -1247,6 +1247,7 @@ export function App() {
               catalogItems={catalogItems}
               noteContent={playerNote}
               isSavingNote={isSavingNote}
+              isNoteDirty={playerNote !== lastSavedNoteRef.current}
               noteSavedAt={noteSavedAt}
               onChangeNote={setPlayerNote}
               onSaveNoteNow={() => {

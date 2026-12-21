@@ -2,16 +2,13 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
-  Check,
   ChevronDown,
   Dices,
   Flame,
   Heart,
   IdCard,
-  Loader2,
   Minus,
   Plus,
-  Save,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -39,12 +36,14 @@ import {
   parseEquipmentBonus,
 } from '../../utils/yzeCalculations';
 import { DiceRollerPanel } from '../DiceRollerPanel';
+import { FieldNotebook } from '../FieldNotebook';
 
 interface PlayerFloatingDockProps {
   sheet: CharacterSheetState;
   catalogItems: EquipmentItem[];
   noteContent: string;
   isSavingNote: boolean;
+  isNoteDirty: boolean;
   noteSavedAt: string | null;
   onChangeNote: (content: string) => void;
   onSaveNoteNow: () => void;
@@ -62,6 +61,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   catalogItems,
   noteContent,
   isSavingNote,
+  isNoteDirty,
   noteSavedAt,
   onChangeNote,
   onSaveNoteNow,
@@ -73,6 +73,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<DockTab | null>('ficha');
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
+  const [notebookExpanded, setNotebookExpanded] = useState(false);
 
   useEffect(() => {
     // Mantém drawer fechado no mobile muito estreito? No desktop abre com Ficha por padrão
@@ -197,7 +198,13 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
     >
       {/* Painel / Drawer Flutuante */}
       {activeTab !== null && (
-        <div className="pointer-events-auto flex max-h-[72vh] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#E5C16C]/70 bg-parchment-50 text-stone-900 shadow-2xl">
+        <div
+          className={`pointer-events-auto flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#E5C16C]/70 bg-parchment-50 text-stone-900 shadow-2xl ${
+            activeTab === 'anotacoes' && notebookExpanded
+              ? 'max-h-[88vh] w-[520px]'
+              : 'max-h-[72vh] w-[360px]'
+          }`}
+        >
           {/* Cabeçalho do Drawer */}
           <div className="flex shrink-0 items-center justify-between border-b border-parchment-300 bg-argus-900 px-4 py-2.5 text-parchment-50">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -488,46 +495,18 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
             )}
 
             {activeTab === 'anotacoes' && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                    Diário de Investigação
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-stone-500">
-                    {isSavingNote ? (
-                      <>
-                        <Loader2 className="h-3 w-3 animate-spin text-argus-700" />
-                        Salvando...
-                      </>
-                    ) : noteSavedAt ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-700" />
-                        Salvo no banco
-                      </>
-                    ) : null}
-                  </span>
-                </div>
-
-                <textarea
-                  rows={11}
-                  value={noteContent}
-                  onChange={(e) => onChangeNote(e.target.value)}
-                  placeholder="Anote pistas, nomes de suspeitos, códigos e observações da cena..."
-                  className="w-full resize-none rounded-xl border border-parchment-300 bg-white p-3 text-xs leading-relaxed text-stone-800 focus:border-argus-700 focus:outline-none"
-                />
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={onSaveNoteNow}
-                    disabled={isSavingNote}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-argus-900 px-3 py-1.5 text-xs font-semibold text-parchment-50 transition hover:bg-argus-800 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5 text-brass-400" />
-                    Salvar Anotação
-                  </button>
-                </div>
-              </div>
+              <FieldNotebook
+                content={noteContent}
+                onChange={onChangeNote}
+                onSaveNow={onSaveNoteNow}
+                isSaving={isSavingNote}
+                isDirty={isNoteDirty}
+                savedAt={noteSavedAt}
+                expanded={notebookExpanded}
+                onToggleExpanded={() =>
+                  setNotebookExpanded((prev) => !prev)
+                }
+              />
             )}
           </div>
         </div>
