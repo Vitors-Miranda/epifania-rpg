@@ -1,56 +1,44 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { motion } from '../../motion/tokens';
-import { usePrefersReducedMotion } from '../../motion/usePrefersReducedMotion';
+import React from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 interface PageTransitionProps {
-  /** Muda quando a rota/aba/contexto muda. Troca a chave e re-anima. */
+  /** Muda quando a rota/aba/contexto muda. Troca a chave e anima a troca. */
   routeKey: string;
   children: React.ReactNode;
   className?: string;
+  /** false evita animação de entrada no primeiro render (ex.: abas internas). */
+  initial?: boolean;
 }
 
+const EASE_SMOOTH: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 /**
- * Transição curta de página/aba: fade + deslocamento de 8px usando apenas
- * transform e opacity. Se o sistema pedir menos movimento, renderiza direto.
+ * Transição cinematográfica de página/aba com AnimatePresence (mode="wait"):
+ * fade + deslocamento vertical de 10px, 0.3s, curva suave. Usa apenas
+ * transform e opacity. Com MotionConfig reducedMotion="user" ou
+ * prefers-reduced-motion, a troca é instantânea.
  */
 export const PageTransition: React.FC<PageTransitionProps> = ({
   routeKey,
   children,
   className = '',
+  initial = true,
 }) => {
-  const reduced = usePrefersReducedMotion();
-  const [shownKey, setShownKey] = useState(routeKey);
-  const [phase, setPhase] = useState<'enter' | 'idle'>('enter');
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (reduced || routeKey === shownKey) {
-      setShownKey(routeKey);
-      setPhase('idle');
-      return;
-    }
-    setShownKey(routeKey);
-    setPhase('enter');
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setPhase('idle'), motion.duration.base);
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey, reduced]);
-
-  const style: React.CSSProperties = reduced
-    ? {}
-    : {
-        opacity: phase === 'enter' ? 0 : 1,
-        transform: phase === 'enter' ? 'translate3d(0, 8px, 0)' : 'translate3d(0, 0, 0)',
-        transition: `opacity ${motion.duration.base}ms ${motion.easing.standard}, transform ${motion.duration.base}ms ${motion.easing.standard}`,
-        willChange: phase === 'enter' ? 'opacity, transform' : undefined,
-      };
+  const reduced = useReducedMotion();
 
   return (
-    <div key={shownKey} className={className} style={style}>
-      {children}
-    </div>
+    <AnimatePresence mode="wait" initial={initial}>
+      <motion.div
+        key={routeKey}
+        className={className}
+        initial={reduced ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduced ? { opacity: 1 } : { opacity: 0, y: -6 }}
+        transition={{ duration: reduced ? 0 : 0.3, ease: EASE_SMOOTH }}
+        style={{ willChange: 'opacity, transform' }}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
   );
 };

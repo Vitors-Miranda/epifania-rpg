@@ -274,7 +274,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700">
                 <Backpack
                   className={`h-3.5 w-3.5 ${
-                    isOverloaded ? 'text-red-600' : 'text-[#1D3126]'
+                    isOverloaded ? 'text-red-500' : 'text-[#E5C16C]'
                   }`}
                 />
                 Peso / Carga
@@ -340,7 +340,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
               <>
                 <p className="mt-1.5 font-mono text-xs font-semibold text-stone-900">
                   <span className="text-stone-500">${moneySpent} gastos</span> •{' '}
-                  <span className="text-[#1D3126]">
+                  <span className="text-emerald-300">
                     ${moneyBalance} disponíveis
                   </span>
                 </p>
@@ -503,7 +503,11 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
 
                           <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-parchment-200 pt-1.5">
                             <div className="font-mono text-[10px]">
-                              <span className="font-bold text-[#1D3126]">
+                              <span
+                                className={`font-bold ${
+                                  isSelected ? 'text-[#E5C16C]' : 'text-[#1D3126]'
+                                }`}
+                              >
                                 ${item.price}
                               </span>
                               <span className="mx-1 text-stone-300">•</span>
@@ -524,7 +528,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                                   ? 'Saldo insuficiente'
                                   : `Comprar 1× por $${item.price}`
                               }
-                              className="inline-flex items-center gap-0.5 rounded-lg bg-[#1D3126] px-2 py-1 text-[10px] font-semibold text-[#F7F5EE] transition hover:bg-[#274032] disabled:cursor-not-allowed disabled:opacity-40"
+                              className="inline-flex items-center gap-0.5 rounded-lg bg-[#1D3126] px-2 py-1 text-[10px] font-semibold text-[#F7F5EE] transition hover:bg-[#274032] disabled:cursor-not-allowed disabled:border disabled:border-stone-400/40 disabled:bg-stone-300 disabled:text-stone-700"
                             >
                               <Plus className="h-2.5 w-2.5 text-[#E5C16C]" />
                               <span>Adicionar</span>
@@ -683,7 +687,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                           setDetailQty(1);
                         }}
                         disabled={moneyBalance < selectedItem.price * detailQty}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D3126] px-4 py-2.5 text-xs font-semibold text-[#F7F5EE] shadow-sm transition hover:bg-[#274032] disabled:cursor-not-allowed disabled:opacity-45"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D3126] px-4 py-2.5 text-xs font-semibold text-[#F7F5EE] shadow-sm transition hover:bg-[#274032] disabled:cursor-not-allowed disabled:border disabled:border-stone-400/40 disabled:bg-stone-300 disabled:text-stone-700"
                       >
                         <ShoppingBag className="h-3.5 w-3.5 text-[#E5C16C]" />
                         <span>
@@ -778,7 +782,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                               ? 'Saldo insuficiente'
                               : `Adicionar 1 unidade (-$${item.price})`
                           }
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1D3126]/30 bg-[#1D3126]/10 text-[#1D3126] hover:bg-[#1D3126]/20 disabled:opacity-35"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1D3126]/35 bg-[#1D3126]/15 text-[#1D3126] hover:bg-[#1D3126]/25 disabled:cursor-not-allowed disabled:border-stone-300 disabled:bg-stone-200 disabled:text-stone-500"
                         >
                           <Plus className="h-3 w-3" />
                         </button>

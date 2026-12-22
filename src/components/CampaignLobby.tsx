@@ -354,7 +354,7 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => setShowGmModal(true)}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brass-500 px-4 py-2 text-xs font-bold text-argus-950 transition hover:bg-brass-400 disabled:opacity-50"
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#d99b38] px-4 py-2 text-xs font-semibold text-[#0b0f0d] transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                   >
                     <KeyRound className="h-4 w-4" />
                     Entrar como Mestre
@@ -476,12 +476,12 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void runAction('start', onStartOrEnterTable)}
-                className="inline-flex items-center gap-2 rounded-xl bg-argus-900 px-6 py-2.5 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#d99b38] px-6 py-2.5 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
               >
                 {busyAction === 'start' ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-brass-400" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#0b0f0d]" />
                 ) : (
-                  <Play className="h-4 w-4 text-brass-400" />
+                  <Play className="h-4 w-4 text-[#0b0f0d]" />
                 )}
                 <span>
                   {campaign.status === 'ACTIVE'
@@ -494,12 +494,12 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                 type="button"
                 disabled={!canPlayerEnter || busyAction !== null}
                 onClick={() => void runAction('enter', onStartOrEnterTable)}
-                className="inline-flex items-center gap-2 rounded-xl bg-argus-900 px-6 py-2.5 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#d99b38] px-6 py-2.5 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
               >
                 {busyAction === 'enter' ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-brass-400" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <ArrowRight className="h-4 w-4 text-brass-400" />
+                  <ArrowRight className="h-4 w-4" />
                 )}
                 <span>
                   {canPlayerEnter

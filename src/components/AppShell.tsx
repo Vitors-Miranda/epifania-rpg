@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   Home,
+  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   TrainFront,
   UserRound,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { campaignConfig } from '../config/campaignConfig';
+import { useHudSound } from '../sound/SoundProvider';
 
-export type HomeSection = 'inicio' | 'personagem' | 'campanha';
+export type HomeSection = 'inicio' | 'personagem';
 
 interface AppShellProps {
   active: HomeSection;
@@ -22,9 +26,8 @@ const NAV_ITEMS: Array<{
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'inicio', label: 'Início', hint: 'Catálogo de campanhas e personagens', icon: Home },
-  { id: 'personagem', label: 'Personagem', hint: 'Criar, editar e gerenciar agentes', icon: UserRound },
-  { id: 'campanha', label: 'Campanha', hint: 'Campanhas, lobby e acesso do Mestre', icon: TrainFront },
+  { id: 'inicio', label: 'Início', hint: 'Campanhas ativas e catálogo', icon: Home },
+  { id: 'personagem', label: 'Personagens', hint: 'Criar e gerenciar agentes', icon: UserRound },
 ];
 
 const RAIL_STORAGE_KEY = 'argus_nav_rail_expanded';
@@ -43,6 +46,8 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
       return true;
     }
   });
+
+  const { muted, toggleMuted } = useHudSound();
 
   useEffect(() => {
     try {
@@ -125,8 +130,45 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
           })}
         </nav>
 
-        {/* Recolher / expandir */}
-        <div className="border-t border-white/[0.06] p-2.5">
+        {/* Som do HUD + Recolher / expandir */}
+        <div className="space-y-0.5 border-t border-white/[0.06] p-2.5">
+          {/* Acesso discreto à área isolada do Mestre (sem texto chamativo) */}
+          <a
+            href="/mestre"
+            title="Acesso restrito"
+            aria-label="Acesso restrito"
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-zinc-600 transition hover:bg-white/[0.04] hover:text-zinc-300"
+          >
+            <Lock className="h-[15px] w-[15px] shrink-0" />
+            {expanded ? (
+              <span className="truncate font-mono text-[9px] uppercase tracking-[0.16em]">
+                Acesso restrito
+              </span>
+            ) : (
+              <span className="sr-only">Acesso restrito</span>
+            )}
+          </a>
+          <button
+            type="button"
+            onClick={toggleMuted}
+            aria-pressed={muted}
+            title={muted ? 'Ativar som do HUD' : 'Silenciar som do HUD'}
+            aria-label={muted ? 'Ativar som do HUD' : 'Silenciar som do HUD'}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-zinc-500 transition hover:bg-white/[0.04] hover:text-zinc-200"
+          >
+            {muted ? (
+              <VolumeX className="h-[18px] w-[18px] shrink-0" />
+            ) : (
+              <Volume2 className="h-[18px] w-[18px] shrink-0 text-brass-400" />
+            )}
+            {expanded ? (
+              <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em]">
+                {muted ? 'Som do HUD: mudo' : 'Som do HUD: ligado'}
+              </span>
+            ) : (
+              <span className="sr-only">{muted ? 'Mudo' : 'Som ligado'}</span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}

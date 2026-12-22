@@ -70,7 +70,7 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
             </h3>
           </div>
           {selected && (
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brass-500 text-argus-950">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d99b38] text-[#0b0f0d]">
               <Check className="h-3 w-3" />
             </span>
           )}
@@ -88,10 +88,10 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
           <span
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
               disabled
-                ? 'bg-white/[0.05] text-zinc-500'
+                ? 'border border-white/10 bg-white/5 text-stone-400'
                 : selected
-                  ? 'bg-brass-500 text-argus-950'
-                  : 'bg-white/[0.06] text-zinc-100 group-hover:bg-brass-500 group-hover:text-argus-950'
+                  ? 'bg-[#d99b38] text-[#0b0f0d]'
+                  : 'border border-white/10 bg-white/10 text-stone-100 group-hover:bg-[#e5a93c] group-hover:text-[#0b0f0d]'
             }`}
           >
             {actionLabel}

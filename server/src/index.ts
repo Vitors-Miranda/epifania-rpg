@@ -8,8 +8,135 @@ const prisma = new PrismaClient();
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '15mb' }));
+
+// ============================================================================
+// ADMIN UNIVERSAL (MESTRE) — cookie HttpOnly assinado por HMAC (30 dias)
+// ============================================================================
+const ADMIN_COOKIE = 'epifania_admin';
+const ADMIN_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MASTER_PASSWORD = process.env.MASTER_PASSWORD || 'argus-mestre';
+const ADMIN_SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET || 'epifania-dev-admin-secret';
+
+function signAdminToken(expMs: number): string {
+  const payload = Buffer.from(
+    JSON.stringify({ role: 'ADMIN', exp: expMs })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string | null | undefined): boolean {
+  if (!token) return false;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return false;
+  const expected = crypto
+    .createHmac('sha256', ADMIN_SESSION_SECRET)
+    .update(payload)
+    .digest();
+  const actual = Buffer.from(sig, 'base64url');
+  if (
+    expected.length !== actual.length ||
+    !crypto.timingSafeEqual(expected, actual)
+  ) {
+    return false;
+  }
+  try {
+    const data = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8')
+    ) as { role?: string; exp?: number };
+    return (
+      data.role === 'ADMIN' &&
+      typeof data.exp === 'number' &&
+      data.exp > Date.now()
+    );
+  } catch {
+    return false;
+  }
+}
+
+function readCookie(req: express.Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      const raw = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return null;
+}
+
+function isAdminRequest(req: express.Request): boolean {
+  return verifyAdminToken(readCookie(req, ADMIN_COOKIE));
+}
+
+function adminCookieOptions(req: express.Request) {
+  const secure =
+    process.env.NODE_ENV === 'production' ||
+    req.header('x-forwarded-proto') === 'https';
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure,
+    path: '/',
+  };
+}
+
+const requireMaster: express.RequestHandler = (req, res, next) => {
+  if (!isAdminRequest(req)) {
+    res
+      .status(401)
+      .json({ error: 'Acesso restrito ao Mestre. Faça login em /mestre.' });
+    return;
+  }
+  next();
+};
+
+function safeComparePassword(input: string): boolean {
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(MASTER_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+app.post('/api/admin/login', (req, res) => {
+  const password =
+    typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!password || !safeComparePassword(password)) {
+    res.status(401).json({ error: 'Senha do Mestre inválida.' });
+    return;
+  }
+  const exp = Date.now() + ADMIN_COOKIE_MAX_AGE_MS;
+  res.cookie(ADMIN_COOKIE, signAdminToken(exp), {
+    ...adminCookieOptions(req),
+    maxAge: ADMIN_COOKIE_MAX_AGE_MS,
+  });
+  res.json({ isMaster: true });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  res.clearCookie(ADMIN_COOKIE, adminCookieOptions(req));
+  res.json({ isMaster: false });
+});
+
+app.get('/api/admin/me', (req, res) => {
+  if (!isAdminRequest(req)) {
+    res.status(401).json({ isMaster: false });
+    return;
+  }
+  res.json({ isMaster: true });
+});
 
 // ============================================================================
 // SSE BROADCASTER PARA SINCRONIZAÇÃO EM TEMPO REAL POR CAMPANHA
@@ -124,6 +251,7 @@ async function isCampaignMaster(
   campaignId: string,
   req: express.Request
 ): Promise<boolean> {
+  if (isAdminRequest(req)) return true;
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     select: { gmTokenHash: true },
@@ -344,6 +472,7 @@ function formatCampaignResponse(
       role: m.role,
       slotIndex: m.slotIndex,
       isReady: m.isReady,
+      lastSeenAt: m.lastSeenAt ? m.lastSeenAt.toISOString() : null,
       characterId: m.characterId,
       campaignCharacterId: m.campaignCharacterId,
       isNpc: m.campaignCharacter?.isNpc ?? false,
@@ -860,8 +989,13 @@ function validateSheetRules(payload: CharacterPayload): string | null {
 
 app.post('/api/characters', async (req, res) => {
   try {
-    const payload = req.body as CharacterPayload;
+    const payload = req.body as CharacterPayload & { isNpc?: unknown };
     const sessionId = getSessionId(req);
+    const adminCreate = isAdminRequest(req);
+    if (!adminCreate && !sessionId) {
+      res.status(401).json({ error: 'Sessão não identificada.' });
+      return;
+    }
     const validationError = validateSheetRules(payload);
     if (validationError) {
       res.status(400).json({ error: validationError });
@@ -969,7 +1103,24 @@ app.put('/api/characters/:id', async (req, res) => {
       return;
     }
 
-    if (campaignId && sessionId) {
+    const adminEdit = isAdminRequest(req);
+    if (!adminEdit) {
+      const targetOwner = await prisma.character.findUnique({
+        where: { id },
+        select: { ownerSessionId: true },
+      });
+      if (
+        targetOwner &&
+        targetOwner.ownerSessionId &&
+        targetOwner.ownerSessionId !== sessionId
+      ) {
+        res.status(403).json({
+          error: 'Jogadores não podem editar a ficha de outro participante.',
+        });
+        return;
+      }
+    }
+    if (!adminEdit && campaignId && sessionId) {
       const member = await prisma.campaignMember.findUnique({
         where: { campaignId_sessionId: { campaignId, sessionId } },
       });
@@ -1109,7 +1260,24 @@ app.delete('/api/characters/:id', async (req, res) => {
     const sessionId = getSessionId(req);
     const campaignId = getCampaignIdHeader(req);
 
-    if (campaignId && sessionId) {
+    if (!isAdminRequest(req)) {
+      const targetChar = await prisma.character.findUnique({
+        where: { id },
+        select: { ownerSessionId: true },
+      });
+      if (!targetChar) {
+        res.status(404).json({ error: 'Investigador não encontrado.' });
+        return;
+      }
+      if (targetChar.ownerSessionId !== sessionId) {
+        res.status(403).json({
+          error: 'Jogadores só podem excluir seus próprios personagens.',
+        });
+        return;
+      }
+    }
+
+    if (!isAdminRequest(req) && campaignId && sessionId) {
       const member = await prisma.campaignMember.findUnique({
         where: { campaignId_sessionId: { campaignId, sessionId } },
       });
@@ -1164,6 +1332,7 @@ app.get('/api/campaigns', async (req, res) => {
   try {
     const sessionId = getSessionId(req);
     const campaigns = await prisma.campaign.findMany({
+      where: isAdminRequest(req) ? undefined : { status: 'ACTIVE' },
       include: CAMPAIGN_INCLUDE,
       orderBy: { updatedAt: 'desc' },
     });
@@ -1174,14 +1343,12 @@ app.get('/api/campaigns', async (req, res) => {
   }
 });
 
-app.post('/api/campaigns', async (req, res) => {
+app.post('/api/campaigns', requireMaster, async (req, res) => {
   try {
     const sessionId = getSessionId(req);
     const name = String(req.body?.name || '').trim() || 'Nova Investigação Argus';
     const displayName =
-      String(req.body?.displayName || '').trim() || 'Participante';
-    const joinAs =
-      req.body?.joinAs === 'PLAYER' ? CampaignRole.PLAYER : CampaignRole.MASTER;
+      String(req.body?.displayName || '').trim() || 'Mestre';
     const gmPassInput =
       typeof req.body?.gmPass === 'string' && req.body.gmPass.trim()
         ? req.body.gmPass.trim()
@@ -1194,16 +1361,15 @@ app.post('/api/campaigns', async (req, res) => {
         code = generateCampaignCode();
       }
 
-      // Só o Mestre criador já entra como membro. Jogadores só entram depois
-      // de escolher/criar um investigador (instância da campanha).
-      const createMembership =
-        Boolean(sessionId) && joinAs === CampaignRole.MASTER;
+      // O Mestre universal (cookie admin) não ocupa vaga em CampaignMember.
+      const createMembership = false;
+      void displayName;
 
       const campaign = await tx.campaign.create({
         data: {
           name,
           code,
-          status: 'LOBBY',
+          status: 'ACTIVE',
           gmPassHash: hashGmPass(gmPassInput),
           tacticalMap: {
             create: {
@@ -1235,6 +1401,286 @@ app.post('/api/campaigns', async (req, res) => {
   } catch (error) {
     console.error('Erro ao criar campanha:', error);
     res.status(500).json({ error: 'Falha ao criar campanha.' });
+  }
+});
+
+// Renomear campanha — exclusivo do Mestre
+app.put('/api/campaigns/:id', requireMaster, async (req, res) => {
+  try {
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ error: 'Informe o nome da campanha.' });
+      return;
+    }
+    const updated = await prisma.campaign.update({
+      where: { id: String(req.params.id) },
+      data: { name },
+      include: CAMPAIGN_INCLUDE,
+    });
+    broadcastCampaignEvent(updated.id, 'lobby_updated', formatCampaignResponse(updated));
+    res.json(formatCampaignResponse(updated, getSessionId(req)));
+  } catch (error) {
+    console.error('Erro ao atualizar campanha:', error);
+    res.status(500).json({ error: 'Falha ao atualizar campanha.' });
+  }
+});
+
+// Excluir campanha — exclusivo do Mestre
+app.delete('/api/campaigns/:id', requireMaster, async (req, res) => {
+  try {
+    await prisma.campaign.delete({ where: { id: String(req.params.id) } });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Erro ao excluir campanha:', error);
+    res.status(500).json({ error: 'Falha ao excluir campanha.' });
+  }
+});
+
+// Vínculo silencioso: o jogador escolhe um investigador e entra na mesa.
+app.post('/api/campaigns/:id/select-character', async (req, res) => {
+  try {
+    const campaignId = req.params.id;
+    const sessionId = getSessionId(req);
+    const clientId = getClientId(req) || sessionId;
+    if (!sessionId || !clientId) {
+      res.status(400).json({ error: 'Token de sessão é obrigatório.' });
+      return;
+    }
+    const campaignCharacterId =
+      typeof req.body?.campaignCharacterId === 'string'
+        ? req.body.campaignCharacterId.trim()
+        : '';
+    if (!campaignCharacterId) {
+      res.status(400).json({ error: 'Selecione um investigador.' });
+      return;
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findUnique({
+        where: { id: campaignId },
+        include: { members: true },
+      });
+      if (!campaign) {
+        return { errorStatus: 404, error: 'Campanha não encontrada.' } as const;
+      }
+      const instance = await tx.campaignCharacter.findFirst({
+        where: { id: campaignCharacterId, campaignId },
+        select: { id: true, firstName: true, lastName: true, isNpc: true },
+      });
+      if (!instance) {
+        return {
+          errorStatus: 404,
+          error: 'Investigador não encontrado nesta campanha.',
+        } as const;
+      }
+      if (instance.isNpc) {
+        return {
+          errorStatus: 403,
+          error: 'NPCs não podem ser usados como personagem de jogador.',
+        } as const;
+      }
+
+      const players = campaign.members.filter(
+        (m) => m.role === CampaignRole.PLAYER
+      );
+      const busy = players.find(
+        (p) =>
+          p.campaignCharacterId === campaignCharacterId &&
+          p.sessionId !== sessionId
+      );
+      if (busy) {
+        return {
+          errorStatus: 409,
+          error: 'Este investigador já está em uso por outro jogador nesta campanha.',
+        } as const;
+      }
+
+      const now = new Date();
+      const activeLock = await tx.campaignSession.findUnique({
+        where: {
+          campaignId_campaignCharacterId: { campaignId, campaignCharacterId },
+        },
+      });
+      if (
+        activeLock &&
+        activeLock.expiresAt.getTime() > now.getTime() &&
+        activeLock.sessionToken !== sessionId
+      ) {
+        return {
+          errorStatus: 409,
+          error: 'Este investigador já está em uso por outro jogador nesta campanha.',
+        } as const;
+      }
+
+      const mine = campaign.members.find((m) => m.sessionId === sessionId);
+      if (!mine && players.length >= 7) {
+        return {
+          errorStatus: 409,
+          error: 'A campanha já atingiu o limite máximo de 7 jogadores.',
+        } as const;
+      }
+
+      const data = {
+        campaignCharacterId,
+        characterId: null,
+        displayName: campaignCharacterFullName(instance),
+        role: CampaignRole.PLAYER,
+        lastSeenAt: now,
+      };
+      let memberId: string;
+      if (mine) {
+        const updatedMember = await tx.campaignMember.update({
+          where: { id: mine.id },
+          data,
+        });
+        memberId = updatedMember.id;
+      } else {
+        const occupied = new Set(players.map((p) => p.slotIndex));
+        let slot = 0;
+        for (let s = 1; s <= 7; s++) {
+          if (!occupied.has(s)) {
+            slot = s;
+            break;
+          }
+        }
+        if (!slot) {
+          return {
+            errorStatus: 409,
+            error: 'Nenhuma vaga de jogador disponível.',
+          } as const;
+        }
+        const createdMember = await tx.campaignMember.create({
+          data: {
+            campaignId,
+            sessionId,
+            slotIndex: slot,
+            isReady: true,
+            ...data,
+          },
+        });
+        memberId = createdMember.id;
+      }
+
+      if (mine?.campaignCharacterId && mine.campaignCharacterId !== campaignCharacterId) {
+        await tx.campaignSession.deleteMany({
+          where: {
+            campaignId,
+            campaignCharacterId: mine.campaignCharacterId,
+            sessionToken: sessionId,
+          },
+        });
+      }
+
+      await tx.campaignSession.upsert({
+        where: {
+          campaignId_campaignCharacterId: { campaignId, campaignCharacterId },
+        },
+        create: {
+          campaignId,
+          campaignCharacterId,
+          memberId,
+          sessionToken: sessionId,
+          clientId,
+          lastHeartbeatAt: now,
+          expiresAt: new Date(now.getTime() + SESSION_LOCK_TTL_MS),
+        },
+        update: {
+          memberId,
+          sessionToken: sessionId,
+          clientId,
+          lastHeartbeatAt: now,
+          expiresAt: new Date(now.getTime() + SESSION_LOCK_TTL_MS),
+        },
+      });
+
+      const refreshed = await tx.campaign.findUniqueOrThrow({
+        where: { id: campaignId },
+        include: CAMPAIGN_INCLUDE,
+      });
+      return { campaign: refreshed } as const;
+    });
+
+    if ('error' in result && result.error) {
+      res.status(result.errorStatus ?? 400).json({ error: result.error });
+      return;
+    }
+
+    broadcastCampaignEvent(
+      campaignId,
+      'lobby_updated',
+      formatCampaignResponse(result.campaign!, sessionId)
+    );
+    res.json(formatCampaignResponse(result.campaign!, sessionId));
+  } catch (error) {
+    console.error('Erro ao vincular investigador:', error);
+    res.status(500).json({ error: 'Falha ao vincular investigador à campanha.' });
+  }
+});
+
+// Presença leve: heartbeat e lista de investigadores online na campanha.
+app.post('/api/campaigns/:id/presence', async (req, res) => {
+  try {
+    const campaignId = req.params.id;
+    const sessionId = getSessionId(req);
+    if (sessionId) {
+      await prisma.campaignMember.updateMany({
+        where: { campaignId, sessionId },
+        data: { lastSeenAt: new Date() },
+      });
+    }
+    res.json({ ok: true });
+  } catch {
+    res.json({ ok: true });
+  }
+});
+
+app.get('/api/campaigns/:id/presence', async (req, res) => {
+  try {
+    const campaignId = req.params.id;
+    const sessionId = getSessionId(req);
+    const members = await prisma.campaignMember.findMany({
+      where: {
+        campaignId,
+        role: CampaignRole.PLAYER,
+        campaignCharacterId: { not: null },
+      },
+      include: {
+        campaignCharacter: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            archetype: true,
+            portraitUrl: true,
+            portraitFilter: true,
+          },
+        },
+      },
+      orderBy: { slotIndex: 'asc' },
+    });
+    const cutoff = Date.now() - 70_000;
+    res.json(
+      members
+        .filter((m) => Boolean(m.campaignCharacter))
+        .map((m) => {
+          const cc = m.campaignCharacter!;
+          return {
+            memberId: m.id,
+            campaignCharacterId: m.campaignCharacterId,
+            name: campaignCharacterFullName(cc),
+            archetype: cc.archetype,
+            portraitUrl: cc.portraitUrl,
+            portraitFilter: cc.portraitFilter === 'bw' ? 'bw' : 'sepia',
+            slotIndex: m.slotIndex,
+            online: Boolean(m.lastSeenAt && m.lastSeenAt.getTime() >= cutoff),
+            lastSeenAt: m.lastSeenAt ? m.lastSeenAt.toISOString() : null,
+            isMe: m.sessionId === sessionId,
+          };
+        })
+    );
+  } catch (error) {
+    console.error('Erro ao carregar presença:', error);
+    res.status(500).json({ error: 'Falha ao carregar presença da campanha.' });
   }
 });
 
@@ -1611,7 +2057,7 @@ async function resolveCampaignAccess(
   if (!campaign) {
     return { ok: false as const, status: 404, error: 'Campanha não encontrada.' };
   }
-  const gmOk = hasValidGmToken(campaign, req);
+  const gmOk = isAdminRequest(req) || hasValidGmToken(campaign, req);
   const member = sessionId
     ? await prisma.campaignMember.findUnique({
         where: { campaignId_sessionId: { campaignId, sessionId } },
@@ -1665,7 +2111,7 @@ app.get('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
       return;
     }
     const row = await prisma.campaignCharacter.findFirst({
-      where: { id: req.params.instanceId, campaignId },
+      where: { id: String(req.params.instanceId), campaignId },
     });
     if (!row) {
       res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
@@ -1698,11 +2144,8 @@ app.post('/api/campaigns/:id/characters', async (req, res) => {
     }
     const isMaster =
       access.gmOk || access.member?.role === CampaignRole.MASTER;
-    const wantNpc = Boolean(req.body?.isNpc);
-    if (wantNpc && !isMaster) {
-      res.status(403).json({ error: 'Apenas o Mestre pode criar NPCs.' });
-      return;
-    }
+    // Jogadores comuns não podem criar NPCs; forçamos isNpc: false no registro e no snapshot
+    const wantNpc = isMaster ? Boolean(req.body?.isNpc) : false;
 
     let snapshot: Record<string, unknown>;
     let sourceCharacterId: string | null = null;
@@ -1728,6 +2171,8 @@ app.post('/api/campaigns/:id/characters', async (req, res) => {
       res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
       return;
     }
+
+    snapshot.isNpc = wantNpc;
 
     const caches = extractIdentityCaches(snapshot);
     const created = await prisma.campaignCharacter.create({
@@ -1761,7 +2206,7 @@ app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
       return;
     }
     const row = await prisma.campaignCharacter.findFirst({
-      where: { id: req.params.instanceId, campaignId },
+      where: { id: String(req.params.instanceId), campaignId },
     });
     if (!row) {
       res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
@@ -1782,10 +2227,16 @@ app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
       res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
       return;
     }
+    const nextIsNpc = isMaster
+      ? Boolean(req.body?.isNpc ?? snapshot.isNpc ?? row.isNpc)
+      : row.isNpc;
+    snapshot.isNpc = nextIsNpc;
+
     const caches = extractIdentityCaches(snapshot);
     const updated = await prisma.campaignCharacter.update({
       where: { id: row.id },
       data: {
+        isNpc: nextIsNpc,
         ...caches,
         snapshotJson: snapshot as Prisma.InputJsonValue,
       },
@@ -1807,15 +2258,11 @@ app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
   }
 });
 
-app.delete('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
+app.delete('/api/campaigns/:id/characters/:instanceId', requireMaster, async (req, res) => {
   try {
-    const campaignId = req.params.id;
-    if (!(await isCampaignMaster(campaignId, req))) {
-      res.status(403).json({ error: 'Apenas o Mestre pode excluir personagens da campanha.' });
-      return;
-    }
+    const campaignId = String(req.params.id);
     const row = await prisma.campaignCharacter.findFirst({
-      where: { id: req.params.instanceId, campaignId },
+      where: { id: String(req.params.instanceId), campaignId },
     });
     if (!row) {
       res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
@@ -2102,9 +2549,9 @@ app.get('/api/campaigns/:id/grants', async (req, res) => {
 });
 
 // Mestre envia a mesma recompensa para um ou vários personagens (lote).
-app.post('/api/campaigns/:id/grants', async (req, res) => {
+app.post('/api/campaigns/:id/grants', requireMaster, async (req, res) => {
   try {
-    const campaignId = req.params.id;
+    const campaignId = String(req.params.id);
     if (!(await isCampaignMaster(campaignId, req))) {
       res.status(403).json({ error: 'Apenas o Mestre pode enviar recompensas.' });
       return;
@@ -2678,7 +3125,7 @@ app.get('/api/campaigns/:id/map', async (req, res) => {
       res.status(404).json({ error: 'Campanha não encontrada.' });
       return;
     }
-    if (!hasValidGmToken(campaignAuth, req)) {
+    if (!isAdminRequest(req) && !hasValidGmToken(campaignAuth, req)) {
       if (!sessionId) {
         res.status(401).json({ error: 'Sessão não identificada.' });
         return;
@@ -2718,16 +3165,9 @@ app.get('/api/campaigns/:id/map', async (req, res) => {
   }
 });
 
-app.put('/api/campaigns/:id/map', async (req, res) => {
+app.put('/api/campaigns/:id/map', requireMaster, async (req, res) => {
   try {
-    const campaignId = req.params.id;
-
-    if (!(await isCampaignMaster(campaignId, req))) {
-      res.status(403).json({
-        error: 'Apenas o Mestre pode alterar o Mapa Tático.',
-      });
-      return;
-    }
+    const campaignId = String(req.params.id);
 
     const incomingState = req.body?.stateJson ?? req.body;
     if (!incomingState || typeof incomingState !== 'object') {
@@ -2906,13 +3346,9 @@ app.put('/api/campaigns/:id/gm-pass', async (req, res) => {
 });
 
 // Anotações secretas do Mestre (exclusivas do Mestre)
-app.get('/api/campaigns/:id/notes/gm', async (req, res) => {
+app.get('/api/campaigns/:id/notes/gm', requireMaster, async (req, res) => {
   try {
-    const campaignId = req.params.id;
-    if (!(await isCampaignMaster(campaignId, req))) {
-      res.status(403).json({ error: 'Apenas o Mestre pode acessar as anotações secretas.' });
-      return;
-    }
+    const campaignId = String(req.params.id);
     const note = await prisma.gmSecretNote.findUnique({ where: { campaignId } });
     res.json({
       campaignId,
@@ -2925,13 +3361,9 @@ app.get('/api/campaigns/:id/notes/gm', async (req, res) => {
   }
 });
 
-app.put('/api/campaigns/:id/notes/gm', async (req, res) => {
+app.put('/api/campaigns/:id/notes/gm', requireMaster, async (req, res) => {
   try {
-    const campaignId = req.params.id;
-    if (!(await isCampaignMaster(campaignId, req))) {
-      res.status(403).json({ error: 'Apenas o Mestre pode salvar as anotações secretas.' });
-      return;
-    }
+    const campaignId = String(req.params.id);
     const content = String(req.body?.content ?? '');
     const saved = await prisma.gmSecretNote.upsert({
       where: { campaignId },

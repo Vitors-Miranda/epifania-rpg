@@ -19,3 +19,11 @@ services:
 
 volumes:
   epifania_pgdata:
+
+# Variáveis da API (Node/Express) — usadas quando a API roda fora ou dentro do
+# Docker. Copie para o .env da raiz / server/.env e ajuste os valores.
+x-api-env: &api-env
+  DATABASE_URL: 'postgresql://epifania:epifania_password@postgres:5432/epifania_db?schema=public'
+  PORT: '3001'
+  MASTER_PASSWORD: 'troque-esta-senha-do-mestre'
+  ADMIN_SESSION_SECRET: 'troque-este-segredo-longo-e-aleatorio'

@@ -138,7 +138,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('health', -1)}
               disabled={current.health <= 0}
-              className="flex-1 rounded-lg border border-parchment-300 bg-parchment-50 py-1 font-mono text-xs font-semibold text-stone-700 transition hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg border border-white/15 bg-white/10 py-1 font-mono text-xs font-semibold text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               -1
             </button>
@@ -146,7 +146,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('health', 1)}
               disabled={current.health >= derived.maxHealth}
-              className="flex-1 rounded-lg border border-argus-600/30 bg-argus-50 py-1 font-mono text-xs font-semibold text-argus-900 transition hover:bg-argus-100 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg border border-emerald-400/35 bg-emerald-500/20 py-1 font-mono text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               +1
             </button>
@@ -235,7 +235,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('stress', -1)}
               disabled={current.stress <= 0}
-              className="flex-1 rounded-lg border border-parchment-300 bg-parchment-50 py-1 font-mono text-xs font-semibold text-stone-700 transition hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg border border-white/15 bg-white/10 py-1 font-mono text-xs font-semibold text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               -1
             </button>
@@ -243,7 +243,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('stress', 1)}
               disabled={current.stress >= derived.maxStress}
-              className="flex-1 rounded-lg border border-brass-500/40 bg-brass-100/70 py-1 font-mono text-xs font-semibold text-brass-600 transition hover:bg-brass-100 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg bg-[#d99b38] py-1 font-mono text-xs font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               +1
             </button>
@@ -327,7 +327,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('sanity', -1)}
               disabled={current.sanity <= 0}
-              className="flex-1 rounded-lg border border-parchment-300 bg-parchment-50 py-1 font-mono text-xs font-semibold text-stone-700 transition hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg border border-white/15 bg-white/10 py-1 font-mono text-xs font-semibold text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               -1
             </button>
@@ -335,7 +335,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
               type="button"
               onClick={() => onChangeCurrent('sanity', 1)}
               disabled={current.sanity >= derived.maxSanity}
-              className="flex-1 rounded-lg border border-argus-600/30 bg-argus-50 py-1 font-mono text-xs font-semibold text-argus-900 transition hover:bg-argus-100 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-1 rounded-lg border border-emerald-400/35 bg-emerald-500/20 py-1 font-mono text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               +1
             </button>

@@ -64,7 +64,7 @@ model Campaign {
   id              String         @id @default(cuid())
   name            String
   code            String         @unique
-  status          CampaignStatus @default(LOBBY)
+  status          CampaignStatus @default(ACTIVE)
   /// Hash scrypt da chave/PIN do Mestre (formato: scrypt$salt$hash)
   gmPassHash      String         @default("") @map("gm_pass_hash")
   /// Hash SHA-256 do gm_token ativo (o token bruto só existe no cliente)
@@ -125,6 +125,8 @@ model CampaignMember {
   characterId String?      @map("character_id")
   /// Instância de personagem desta campanha (cópia por snapshot)
   campaignCharacterId String? @map("campaign_character_id")
+  /// Último sinal de presença do jogador (heartbeat leve para avatares online).
+  lastSeenAt  DateTime?    @map("last_seen_at")
   joinedAt    DateTime     @default(now()) @map("joined_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 

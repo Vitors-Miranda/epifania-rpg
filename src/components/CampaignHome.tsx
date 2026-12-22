@@ -246,14 +246,14 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07] disabled:opacity-50"
+              className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || apiOffline}
-              className="inline-flex items-center gap-2 rounded-xl bg-brass-500 px-5 py-2 text-xs font-bold text-argus-950 shadow-sm transition hover:bg-brass-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#d99b38] px-5 py-2 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
             >
               {submitting ? (
                 <>

@@ -78,6 +78,7 @@ async function requestJson<T>(
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     ...options,
     headers: {
       ...headers,
@@ -241,6 +242,86 @@ export async function createCampaign(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+// ============================================================================
+// ADMIN UNIVERSAL (MESTRE) — cookie HttpOnly
+// ============================================================================
+
+export async function adminLogin(
+  password: string
+): Promise<{ isMaster: boolean }> {
+  return requestJson<{ isMaster: boolean }>('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function adminLogout(): Promise<{ isMaster: boolean }> {
+  return requestJson<{ isMaster: boolean }>('/admin/logout', { method: 'POST' });
+}
+
+export async function fetchAdminMe(): Promise<boolean> {
+  try {
+    const res = await requestJson<{ isMaster: boolean }>('/admin/me');
+    return Boolean(res.isMaster);
+  } catch {
+    return false;
+  }
+}
+
+export async function renameCampaign(id: string, name: string): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deleteCampaign(id: string): Promise<void> {
+  await requestJson<{ ok: boolean }>(`/campaigns/${id}`, { method: 'DELETE' });
+}
+
+/** Vínculo silencioso: assume um investigador e entra na mesa (transação no servidor). */
+export async function selectCampaignCharacter(
+  campaignId: string,
+  campaignCharacterId: string,
+  displayName?: string
+): Promise<Campaign> {
+  return requestJson<Campaign>(`/campaigns/${campaignId}/select-character`, {
+    method: 'POST',
+    body: JSON.stringify({ campaignCharacterId, displayName }),
+  });
+}
+
+export interface CampaignPresenceEntry {
+  memberId: string;
+  campaignCharacterId: string;
+  name: string;
+  archetype: string;
+  portraitUrl: string;
+  portraitFilter: 'sepia' | 'bw';
+  slotIndex: number;
+  online: boolean;
+  lastSeenAt: string | null;
+  isMe: boolean;
+}
+
+export async function fetchCampaignPresence(
+  campaignId: string
+): Promise<CampaignPresenceEntry[]> {
+  return requestJson<CampaignPresenceEntry[]>(
+    `/campaigns/${campaignId}/presence`
+  );
+}
+
+export async function sendCampaignPresence(campaignId: string): Promise<void> {
+  try {
+    await requestJson<{ ok: boolean }>(`/campaigns/${campaignId}/presence`, {
+      method: 'POST',
+    });
+  } catch {
+    // silencioso: presença é leve
+  }
 }
 
 export async function fetchCampaignByCode(code: string): Promise<Campaign> {

@@ -15,6 +15,7 @@ interface PrimaryAttributesBlockProps {
   derived: DerivedMaximums;
   usedPoints: number;
   totalPoints: number;
+  skills?: Record<string, number>;
   onChangeAttribute: (key: AttributeKey, delta: number) => void;
   onResetAttributes: () => void;
 }
@@ -32,6 +33,7 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
   derived,
   usedPoints,
   totalPoints,
+  skills,
   onChangeAttribute,
   onResetAttributes,
 }) => {
@@ -60,16 +62,22 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-parchment-300 bg-parchment-100 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-600">
-          <Sparkles className="h-3 w-3 text-brass-600" />
-          04 EIXOS • {usedPoints}/{totalPoints} PTS
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-200">
+          <Sparkles className="h-3 w-3 text-[#d99b38]" />
+          08 EIXOS • {usedPoints}/{totalPoints} PTS
         </span>
       </div>
 
-      {/* Layout em Vértices ao redor do Gráfico */}
-      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2 md:grid-cols-3 md:gap-2">
-        <div className="py-2 sm:col-span-2 md:col-span-1 md:col-start-2 md:row-start-2">
-          <AttributeRadar attributes={attributes} usedPoints={usedPoints} />
+      {/* Layout em Vértices ao redor do Gráfico Octogonal */}
+      <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-2 md:grid-cols-3 md:gap-3">
+        <div className="py-1 sm:col-span-2 md:col-span-1 md:col-start-2 md:row-start-2">
+          <AttributeRadar
+            attributes={attributes}
+            usedPoints={usedPoints}
+            derived={derived}
+            skills={skills}
+            showModeSwitch
+          />
         </div>
 
         {ATTRIBUTE_DEFINITIONS.map((def) => {
@@ -116,12 +124,12 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
                   onClick={() => onChangeAttribute(def.key, -1)}
                   disabled={!canDecrease}
                   aria-label={`Diminuir ${def.name}`}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-parchment-300 bg-parchment-100/70 text-stone-600 transition hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-35"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
 
-                <span className="w-5 text-center font-mono text-lg font-semibold tabular-nums text-stone-900">
+                <span className="w-5 text-center font-mono text-lg font-semibold tabular-nums text-stone-100">
                   {value}
                 </span>
 
@@ -130,7 +138,7 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
                   onClick={() => onChangeAttribute(def.key, 1)}
                   disabled={!canIncrease}
                   aria-label={`Aumentar ${def.name}`}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-argus-600/25 bg-argus-100/90 text-argus-900 transition hover:bg-argus-100 disabled:cursor-not-allowed disabled:border-parchment-300 disabled:bg-parchment-100 disabled:text-stone-400 disabled:opacity-40"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#d99b38] text-[#0b0f0d] font-bold transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
@@ -153,7 +161,7 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
         <button
           type="button"
           onClick={onResetAttributes}
-          className="inline-flex items-center gap-1 font-mono text-[11px] text-stone-500 transition hover:text-stone-900"
+          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[11px] font-medium text-stone-200 transition hover:bg-white/10 hover:text-white"
         >
           <RotateCcw className="h-3 w-3" />
           <span>Restaurar padrão</span>

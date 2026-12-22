@@ -35,6 +35,8 @@ interface MasterWorkspaceProps {
   onSendGrants?: (body: SendGrantRequest) => Promise<void>;
   /** Conteúdo da aba de anotações secretas do Mestre (drawer flutuante no mapa). */
   notesPanel?: React.ReactNode;
+  /** Overlay extra no canto superior esquerdo do mapa (ex.: pré-visualizar + avatares). */
+  mapOverlay?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -61,6 +63,7 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
   pendingGrantsCount = 0,
   onSendGrants,
   notesPanel,
+  mapOverlay,
   children,
 }) => {
   const [grantModalOpen, setGrantModalOpen] = React.useState(false);
@@ -130,6 +133,12 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
         <div className="relative min-h-0 w-full flex-1 overflow-hidden">
           {children}
         </div>
+
+        {mapOverlay && (
+          <div className="pointer-events-none absolute left-4 top-4 z-40 flex flex-col items-start gap-2">
+            {mapOverlay}
+          </div>
+        )}
 
         {/* Painel flutuante e retrátil da mesa */}
         <div
@@ -233,7 +242,7 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
                   className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.06]"
                 >
                   <ArrowLeft className="h-4 w-4 text-zinc-400" />
-                  Voltar ao Lobby
+                  Painel do Mestre
                 </button>
               </div>
             </div>
@@ -353,7 +362,7 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.08]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Voltar ao Lobby
+              Painel do Mestre
             </button>
           </div>
         </div>

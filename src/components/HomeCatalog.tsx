@@ -2,17 +2,13 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  Crown,
-  KeyRound,
   Loader2,
   RefreshCw,
   Sparkles,
-  TrainFront,
-  UserRound,
   Users,
 } from 'lucide-react';
 import { campaignConfig } from '../config/campaignConfig';
-import type { Campaign, CampaignRole } from '../types/campaign';
+import type { Campaign } from '../types/campaign';
 import type { CharacterSheetState } from '../types/character';
 import { isLocalDraftId } from '../utils/localCatalog';
 import { getCampaignArt } from '../utils/campaignArt';
@@ -22,7 +18,6 @@ import {
   getInitials,
 } from '../utils/yzeCalculations';
 import { CatalogCarousel } from './CatalogCarousel';
-import { CreateCampaignModal } from './CampaignHome';
 import { HoverCard } from './motion/HoverCard';
 
 interface HomeCatalogProps {
@@ -31,19 +26,11 @@ interface HomeCatalogProps {
   isLoadingCampaigns: boolean;
   isLoadingCharacters: boolean;
   apiError: string | null;
-  displayName: string;
   activeAgentId: string | null;
   onEnterCampaign: (campaign: Campaign) => Promise<void>;
-  onOpenCampaigns: () => void;
   onOpenCharacters: () => void;
-  onCreateCharacter: () => void;
   onEditCharacter: (char: CharacterSheetState) => void;
   onRetry: () => void;
-  onCreateCampaign: (payload: {
-    name: string;
-    displayName: string;
-    joinAs: CampaignRole;
-  }) => Promise<void>;
 }
 
 /**
@@ -56,17 +43,12 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
   isLoadingCampaigns,
   isLoadingCharacters,
   apiError,
-  displayName,
   activeAgentId,
   onEnterCampaign,
-  onOpenCampaigns,
   onOpenCharacters,
-  onCreateCharacter,
   onEditCharacter,
   onRetry,
-  onCreateCampaign,
 }) => {
-  const [createOpen, setCreateOpen] = useState(false);
   const [enteringId, setEnteringId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -90,15 +72,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
   return (
     <div className="w-full">
       {/* Hero editorial */}
-      <header className="relative overflow-hidden border-b border-white/[0.06]">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(160deg, #10241d 0%, #0b1310 45%, #080b0a 100%)',
-          }}
-        />
+      <header className="epi-atmos relative overflow-hidden border-b border-white/[0.06]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 opacity-70"
@@ -130,29 +104,13 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               {campaignConfig.ERA} • Agência Argus
             </p>
             <p className="mx-auto mt-3 max-w-xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
-              {campaignConfig.SETTING_NAME}. Escolha uma campanha para entrar no
-              Lobby ou abra o dossiê de um investigador para editar a ficha.
+              {campaignConfig.SETTING_NAME}. Escolha uma campanha para retomar
+              direto o Mapa Tático ou abra o dossiê de um investigador.
             </p>
           </div>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full bg-brass-500 px-5 py-2.5 text-xs font-bold text-argus-950 shadow-lg shadow-black/30 transition hover:bg-brass-400"
-            >
-              <TrainFront className="h-4 w-4" />
-              Nova Campanha
-            </button>
-            <button
-              type="button"
-              onClick={onCreateCharacter}
-              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-semibold text-zinc-200 backdrop-blur transition hover:border-brass-400/50 hover:text-white"
-            >
-              <UserRound className="h-4 w-4 text-brass-400" />
-              Novo Personagem
-            </button>
-            <span className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10px] text-zinc-400">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   apiError ? 'bg-amber-400' : 'bg-emerald-400'
@@ -200,17 +158,8 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         <CatalogCarousel
           eyebrow="Mesas de investigação"
           title="Campanhas"
-          subtitle="Retome uma mesa em andamento ou crie uma nova campanha para o grupo."
-          actionLabel="Ver todas"
-          onAction={onOpenCampaigns}
+          subtitle="Mesas ativas da Agência. Clique para retomar direto no Mapa Tático."
           cardWidthClass="w-[300px] sm:w-[340px]"
-          endCard={{
-            label: '+ Nova Campanha',
-            description:
-              'Abra uma nova mesa para 1 Mestre e até 7 Jogadores.',
-            onClick: () => setCreateOpen(true),
-            disabled: Boolean(apiError),
-          }}
         >
           {isLoadingCampaigns && campaigns.length === 0
             ? Array.from({ length: 3 }).map((_, i) => (
@@ -226,7 +175,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               ))
             : campaigns.map((camp) => {
                 const membership = camp.myMembership ?? null;
-                const isMaster = membership?.role === 'MASTER';
+                const hasCharacter = Boolean(membership?.campaignCharacterId);
                 const isEntering = enteringId === camp.id;
                 const art = getCampaignArt(camp.id || camp.name);
 
@@ -254,23 +203,13 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                       />
 
                       <div className="relative flex items-center justify-between gap-2">
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase backdrop-blur-sm ${
-                            camp.status === 'ACTIVE'
-                              ? 'bg-emerald-400/90 text-emerald-950'
-                              : 'bg-brass-400/90 text-argus-950'
-                          }`}
-                        >
-                          {camp.status === 'ACTIVE' ? 'Em Sessão' : 'Lobby'}
+                        <span className="shrink-0 rounded-full bg-emerald-400/90 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-950 backdrop-blur-sm">
+                          Em Sessão
                         </span>
-                        {membership && (
+                        {membership && membership.role === 'PLAYER' && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/35 px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-brass-300 backdrop-blur-sm">
-                            {isMaster ? (
-                              <Crown className="h-3 w-3" />
-                            ) : (
-                              <Users className="h-3 w-3" />
-                            )}
-                            {isMaster ? 'Mestre' : 'Jogador'}
+                            <Users className="h-3 w-3" />
+                            Jogador
                           </span>
                         )}
                       </div>
@@ -293,10 +232,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                     <div className="flex flex-1 flex-col justify-between gap-3 px-5 py-4">
                       <div className="flex items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.025] px-2.5 py-1 font-mono text-[10px] text-zinc-300">
-                          <Crown className="h-3 w-3 text-brass-400" />
-                          Mestre {camp.masterCount}/1
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.025] px-2.5 py-1 font-mono text-[10px] text-zinc-300">
                           <Users className="h-3 w-3 text-emerald-400/80" />
                           Jogadores {camp.playerCount}/7
                         </span>
@@ -309,22 +244,17 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-brass-400" />
                               Conectando...
                             </>
-                          ) : membership ? (
-                            isMaster ? (
-                              <>
-                                <KeyRound className="h-3.5 w-3.5 text-brass-400" />
-                                Retomar como Mestre
-                              </>
-                            ) : (
-                              <>
-                                <ArrowRight className="h-3.5 w-3.5 text-brass-400" />
-                                Retomar como Jogador
-                              </>
-                            )
+                          ) : hasCharacter ? (
+                            <>
+                              <ArrowRight className="h-3.5 w-3.5 text-brass-400" />
+                              {membership?.characterName
+                                ? `Continuar como ${membership.characterName}`
+                                : 'Continuar como seu investigador'}
+                            </>
                           ) : (
                             <>
                               <ArrowRight className="h-3.5 w-3.5 text-brass-400" />
-                              Entrar no Lobby
+                              Escolher investigador
                             </>
                           )}
                         </span>
@@ -340,17 +270,10 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         <CatalogCarousel
           eyebrow="Dossiês de campo"
           title="Personagens"
-          subtitle="Agentes e investigadores do catálogo. Abra um dossiê para editar a ficha completa."
-          actionLabel="Gerenciar catálogo"
+          subtitle="Catálogo de investigadores da Agência. Crie, personalize ou consulte fichas para importar nas campanhas."
+          actionLabel="Gerenciar & criar"
           onAction={onOpenCharacters}
           cardWidthClass="w-[260px] sm:w-[280px]"
-          endCard={{
-            label: '+ Novo Personagem',
-            description:
-              'Crie um agente em 5 etapas: identidade, atributos, perícias, dons e equipamento.',
-            onClick: onCreateCharacter,
-            disabled: Boolean(apiError),
-          }}
         >
           {isLoadingCharacters && catalogCharacters.length === 0
             ? Array.from({ length: 4 }).map((_, i) => (
@@ -457,7 +380,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                         onClick={() => onEditCharacter(char)}
                         className="inline-flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-zinc-100 transition hover:border-brass-400/50 hover:bg-brass-500/10 hover:text-brass-200"
                       >
-                        Abrir ficha
+                        Consultar ficha
                         <ArrowRight className="h-3.5 w-3.5 text-brass-400 transition group-hover:translate-x-0.5" />
                       </button>
                     </div>
@@ -467,14 +390,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         </CatalogCarousel>
       </div>
 
-      {createOpen && (
-        <CreateCampaignModal
-          displayName={displayName}
-          apiOffline={Boolean(apiError)}
-          onClose={() => setCreateOpen(false)}
-          onCreate={onCreateCampaign}
-        />
-      )}
     </div>
   );
 };

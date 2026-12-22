@@ -38,6 +38,10 @@ interface InvestigatorPickerProps {
   onCreateNew: () => void;
   onBack: () => void;
   onRetry: () => void;
+  /** Instâncias já vinculadas a outro jogador (selo "Em uso"). */
+  inUseIds?: string[];
+  /** Instância vinculada a este jogador (para o selo "Seu investigador"). */
+  myCharacterId?: string | null;
 }
 
 /**
@@ -60,6 +64,8 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
   onCreateNew,
   onBack,
   onRetry,
+  inUseIds = [],
+  myCharacterId = null,
 }) => {
   const [showCatalog, setShowCatalog] = useState(false);
 
@@ -73,6 +79,7 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
       busy: boolean;
       footer: React.ReactNode;
       badge?: React.ReactNode;
+      disabled?: boolean;
       onActivate: () => void;
     }
   ) => {
@@ -87,14 +94,15 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
         tabIndex={0}
         aria-busy={opts.busy}
         onClick={() => {
-          if (busyKey !== null) return;
+          if (busyKey !== null || opts.disabled) return;
           opts.onActivate();
         }}
         onKeyDown={(event) => {
           if (
             event.target === event.currentTarget &&
             (event.key === 'Enter' || event.key === ' ') &&
-            busyKey === null
+            busyKey === null &&
+            !opts.disabled
           ) {
             event.preventDefault();
             opts.onActivate();
@@ -104,7 +112,7 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
           opts.selected
             ? 'border-brass-500 ring-2 ring-brass-500/40'
             : 'border-parchment-300 hover:border-argus-700/60'
-        } ${busyKey !== null ? 'cursor-wait opacity-90' : ''}`}
+        } ${busyKey !== null ? 'cursor-wait opacity-90' : ''} ${opts.disabled ? 'cursor-not-allowed opacity-70 saturate-50' : ''}`}
       >
         <div>
           <div className="flex items-center gap-3 bg-argus-900 px-4 py-3 text-parchment-50">
@@ -128,12 +136,16 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
                 <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-brass-400">
                   {opts.badge ?? 'Investigador'}
                 </span>
-                {opts.selected && (
+                {opts.disabled ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-white">
+                    Em uso
+                  </span>
+                ) : opts.selected ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-brass-500 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-argus-950">
                     <UserCheck className="h-3 w-3" />
-                    Selecionado
+                    Seu investigador
                   </span>
-                )}
+                ) : null}
               </div>
               <h3 className="truncate font-editorial text-base font-semibold text-white">
                 {fullName}
@@ -200,16 +212,14 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-parchment-300 bg-parchment-50 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-parchment-200 disabled:opacity-50"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              {campaign.playerCount > 0 || campaign.masterCount > 0
-                ? 'Voltar'
-                : 'Voltar às Campanhas'}
+              Voltar ao Início
             </button>
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-argus-900 text-brass-400 shadow-sm">
               <TrainFront className="h-5 w-5" />
             </div>
             <div>
               <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-brass-600">
-                Lobby • {campaign.name}
+                Seleção de Agente • {campaign.name}
               </p>
               <h1 className="font-editorial text-xl font-semibold text-stone-900">
                 Investigadores da Campanha
@@ -305,23 +315,28 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
             const key = `pick:${instance.id}`;
             const isBusy = busyKey === key || busyKey === '__create__';
             const selected = Boolean(
-              selectedInstanceId && instance.id === selectedInstanceId
+              (selectedInstanceId && instance.id === selectedInstanceId) ||
+                (myCharacterId && instance.id === myCharacterId)
             );
+            const inUse = Boolean(instance.id && inUseIds.includes(instance.id));
             return renderCard(instance, instance.id ?? key, {
               selected,
               busy: isBusy,
+              disabled: inUse,
               badge: 'Investigador desta campanha',
               footer: (
                 <span className="truncate">
-                  {isBusy
-                    ? 'Entrando no Lobby...'
-                    : selected
-                      ? 'Seu investigador atual'
-                      : 'Entrar no Lobby com este investigador'}
+                  {inUse
+                    ? 'Em uso por outro jogador nesta campanha'
+                    : isBusy
+                      ? 'Entrando na mesa...'
+                      : selected
+                        ? 'Seu investigador atual'
+                        : 'Entrar na mesa com este investigador'}
                 </span>
               ),
               onActivate: () => {
-                if (!isBusy) void onPick(instance);
+                if (!isBusy && !inUse) void onPick(instance);
               },
             });
           })}

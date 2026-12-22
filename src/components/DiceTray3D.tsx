@@ -7,7 +7,6 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { Eraser, Flame } from 'lucide-react';
 
 export type DieSides = 4 | 6 | 8 | 10 | 12 | 20;
 export type DieTone = 'ivory' | 'risk' | 'success' | 'bane';
@@ -33,12 +32,18 @@ export interface DiceTray3DHandle {
   /** Remove todos os dados da bandeja. */
   clear: () => void;
   getDice: () => TrayDieResult[];
+  /** Adiciona um dado avulso na bandeja (física completa, posição aleatória). */
+  spawnDie: (sides: DieSides, risk?: boolean) => void;
+  /** Remove uma unidade do dado indicado (o último colocado daquele tipo). */
+  removeDie: (sides: DieSides) => void;
 }
 
 interface DiceTray3DProps {
   onSettle: (dice: TrayDieResult[]) => void;
   onRollingChange: (rolling: boolean) => void;
   onClear?: () => void;
+  /** Notifica sempre que a composição da bandeja muda (inclui dados em movimento). */
+  onDiceChange?: (dice: TrayDieResult[]) => void;
   initialDice?: DiceTrayInitialDie[];
   className?: string;
 }
@@ -58,7 +63,6 @@ const WALL_THICKNESS = 0.42;
 const WALL_TILT = THREE.MathUtils.degToRad(11);
 const DIE_RADIUS = 0.85; // raio circunscrito (todos os dados têm o mesmo porte)
 const D6_HALF = DIE_RADIUS / Math.sqrt(3);
-const TRAY_BACKGROUND_HEIGHT = 300;
 
 const PHI = (1 + Math.sqrt(5)) / 2;
 
@@ -770,35 +774,16 @@ interface TrayApi {
   clear: () => void;
   getDice: () => TrayDieResult[];
   spawn: (sides: DieSides, x: number, z: number, risk: boolean) => void;
+  spawnDie: (sides: DieSides, risk: boolean) => void;
+  removeDie: (sides: DieSides) => TrayDieResult[];
 }
-
-const DIE_GLYPH_POINTS: Record<DieSides, string> = {
-  4: '10,2 18,17 2,17',
-  6: '3.5,3.5 16.5,3.5 16.5,16.5 3.5,16.5',
-  8: '10,1.5 18.5,10 10,18.5 1.5,10',
-  10: '10,1.5 17.5,8 14,18.5 6,18.5 2.5,8',
-  12: '10,2 18,8.5 15,18 5,18 2,8.5',
-  20: '10,1.5 17.5,6 17.5,14 10,18.5 2.5,14 2.5,6',
-};
-
-const DieGlyph: React.FC<{ sides: DieSides }> = ({ sides }) => (
-  <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
-    <polygon
-      points={DIE_GLYPH_POINTS[sides]}
-      fill="rgba(27, 46, 36, 0.95)"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
   (
     {
       onSettle,
       onRollingChange,
-      onClear,
+      onDiceChange,
       initialDice,
       className = '',
     },
@@ -810,18 +795,15 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
 
     const onSettleRef = useRef(onSettle);
     const onRollingChangeRef = useRef(onRollingChange);
+    const onDiceChangeRef = useRef(onDiceChange);
     const initialDiceRef = useRef(initialDice);
     onSettleRef.current = onSettle;
     onRollingChangeRef.current = onRollingChange;
+    onDiceChangeRef.current = onDiceChange;
     initialDiceRef.current = initialDice;
 
-    const [hasDice, setHasDice] = useState(false);
     const [rollingUi, setRollingUi] = useState(false);
     const [dragOver, setDragOver] = useState(false);
-    const [draggingSides, setDraggingSides] = useState<DieSides | null>(null);
-    const [riskMode, setRiskMode] = useState(false);
-    const riskModeRef = useRef(riskMode);
-    riskModeRef.current = riskMode;
 
     useImperativeHandle(
       ref,
@@ -830,6 +812,8 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
         pushMisses: () => apiRef.current?.pushMisses(),
         clear: () => apiRef.current?.clear(),
         getDice: () => apiRef.current?.getDice() ?? [],
+        spawnDie: (sides, risk) => apiRef.current?.spawnDie(sides, Boolean(risk)),
+        removeDie: (sides) => apiRef.current?.removeDie(sides),
       }),
       []
     );
@@ -918,6 +902,10 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
           locked: e.locked,
         }));
 
+      const notifyChange = () => {
+        onDiceChangeRef.current?.(snapshot());
+      };
+
       const markPending = () => {
         pendingNotify = true;
         if (!rolling) {
@@ -953,7 +941,32 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
           setRollingUi(false);
           onRollingChangeRef.current(false);
         }
-        setHasDice(false);
+        notifyChange();
+      };
+
+      const removeOneDie = (sides: DieSides): TrayDieResult[] => {
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const entry = entries[i];
+          if (entry.sides !== sides) continue;
+          scene.remove(entry.mesh);
+          entry.materials.forEach((m) => m.dispose());
+          world.removeBody(entry.body);
+          entries.splice(i, 1);
+          if (entries.length === 0) {
+            pendingNotify = false;
+            if (rolling) {
+              rolling = false;
+              setRollingUi(false);
+              onRollingChangeRef.current(false);
+            }
+          }
+          notifyChange();
+          if (!rolling) {
+            onSettleRef.current(snapshot());
+          }
+          return snapshot();
+        }
+        return snapshot();
       };
 
       const spawnDie = (
@@ -1009,7 +1022,7 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
 
         entries.push(entry);
         markPending();
-        setHasDice(true);
+        notifyChange();
       };
 
       const settleDie = (entry: DieEntry) => {
@@ -1162,8 +1175,14 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
       const initial = initialDiceRef.current;
       if (initial && initial.length > 0) {
         initial.forEach((die, index) => placeRestoredDie(die, index));
-        if (entries.length > 0) setHasDice(true);
+        if (entries.length > 0) notifyChange();
       }
+
+      const spawnRandomDie = (sides: DieSides, risk: boolean) => {
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.random() * 1.6;
+        spawnDie(sides, Math.cos(ang) * r, Math.sin(ang) * r, risk);
+      };
 
       apiRef.current = {
         throwPool,
@@ -1171,6 +1190,8 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
         clear: clearDice,
         getDice: snapshot,
         spawn: (sides, x, z, risk) => spawnDie(sides, x, z, risk),
+        spawnDie: spawnRandomDie,
+        removeDie: removeOneDie,
       };
 
       /* --------------------------------- Loop --------------------------------- */
@@ -1249,6 +1270,7 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
             rolling = false;
             setRollingUi(false);
             onRollingChangeRef.current(false);
+            notifyChange();
             onSettleRef.current(snapshot());
           }
         }
@@ -1275,16 +1297,9 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
 
     /* ------------------------------ Interações ------------------------------ */
 
-    const handleDragStart = (event: React.DragEvent, sides: DieSides) => {
-      event.dataTransfer.setData(DND_MIME, String(sides));
-      event.dataTransfer.setData('text/plain', `d${sides}`);
-      event.dataTransfer.effectAllowed = 'copy';
-      setDraggingSides(sides);
-    };
-
     const handleDragOver = (event: React.DragEvent) => {
       const types = Array.from(event.dataTransfer.types ?? []);
-      if (draggingSides !== null || types.includes(DND_MIME)) {
+      if (types.includes(DND_MIME)) {
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';
         if (!dragOver) setDragOver(true);
@@ -1301,7 +1316,6 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
     const handleDrop = (event: React.DragEvent) => {
       event.preventDefault();
       setDragOver(false);
-      setDraggingSides(null);
 
       const raw =
         event.dataTransfer.getData(DND_MIME) ||
@@ -1312,11 +1326,10 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
       const rect = containerRef.current?.getBoundingClientRect();
       if (!rect) return;
 
-      const sidebarWidth = 48;
-      const canvasWidth = Math.max(1, rect.width - sidebarWidth);
+      const canvasWidth = Math.max(1, rect.width);
       const fx = Math.min(
         1,
-        Math.max(0, (event.clientX - rect.left - sidebarWidth) / canvasWidth)
+        Math.max(0, (event.clientX - rect.left) / canvasWidth)
       );
       const fy = Math.min(
         1,
@@ -1331,19 +1344,7 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
         z *= 3.4 / radius;
       }
 
-      apiRef.current?.spawn(sides, x, z, riskModeRef.current);
-    };
-
-    const handleSidebarClick = (sides: DieSides) => {
-      // Fallback para toque: clicar adiciona o dado na bandeja
-      const x = (Math.random() - 0.5) * 2.8;
-      const z = (Math.random() - 0.5) * 2.2;
-      apiRef.current?.spawn(sides, x, z, riskModeRef.current);
-    };
-
-    const handleClearClick = () => {
-      apiRef.current?.clear();
-      onClear?.();
+      apiRef.current?.spawn(sides, x, z, false);
     };
 
     return (
@@ -1352,105 +1353,26 @@ export const DiceTray3D = forwardRef<DiceTray3DHandle, DiceTray3DProps>(
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        style={{ height: TRAY_BACKGROUND_HEIGHT }}
-        className={`relative flex w-full select-none overflow-hidden rounded-2xl border border-brass-500/40 bg-[radial-gradient(circle_at_50%_30%,#1b2e24,#0a1510_75%)] shadow-[inset_0_2px_12px_rgba(0,0,0,0.55)] transition-shadow ${
+        className={`relative flex h-full min-h-[280px] w-full select-none overflow-hidden rounded-2xl border border-brass-500/40 bg-[radial-gradient(circle_at_50%_30%,#1b2e24,#0a1510_75%)] shadow-[inset_0_2px_12px_rgba(0,0,0,0.55)] transition-shadow ${
           dragOver ? 'ring-2 ring-brass-400' : ''
         } ${className}`}
       >
-        {/* Seletor lateral de dados */}
-        <div className="relative z-10 flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-brass-500/25 bg-argus-950/85 px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <span
-            className="mb-0.5 flex h-3 items-center font-mono text-[7px] font-bold uppercase tracking-widest text-brass-400/60"
-            aria-hidden="true"
-          >
-            Dados
-          </span>
-          {SIDES_LIST.map((sides) => {
-            const isDefault = sides === 6;
-            return (
-              <button
-                key={sides}
-                type="button"
-                draggable
-                onDragStart={(e) => handleDragStart(e, sides)}
-                onDragEnd={() => setDraggingSides(null)}
-                onClick={() => handleSidebarClick(sides)}
-                title={`Arraste (ou clique) para jogar um d${sides}`}
-                aria-label={`Dado d${sides}: arraste para a bandeja ou clique para adicionar`}
-                className={`flex w-10 shrink-0 cursor-grab flex-col items-center gap-0.5 rounded-lg border py-0.5 transition active:cursor-grabbing ${
-                  isDefault
-                    ? 'border-brass-500/70 bg-argus-800 text-brass-400 shadow-[0_1px_6px_rgba(0,0,0,0.4)] hover:bg-argus-700'
-                    : 'border-transparent bg-transparent text-parchment-200/55 hover:border-brass-500/30 hover:bg-argus-900 hover:text-brass-400'
-                } ${draggingSides === sides ? 'opacity-60' : ''}`}
-              >
-                <DieGlyph sides={sides} />
-                <span className="font-mono text-[9px] font-bold leading-none">
-                  d{sides}
-                </span>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => setRiskMode((prev) => !prev)}
-            aria-pressed={riskMode}
-            title="Dado de risco: novos dados entram avermelhados na bandeja"
-            className={`mt-auto flex w-10 shrink-0 flex-col items-center gap-0.5 rounded-lg border py-0.5 transition ${
-              riskMode
-                ? 'border-red-400/70 bg-red-900/50 text-red-200'
-                : 'border-transparent text-parchment-200/45 hover:border-red-400/30 hover:text-red-200'
-            }`}
-          >
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="font-mono text-[8px] font-bold uppercase leading-none">
-              Risco
-            </span>
-          </button>
-        </div>
-
-        {/* Área 3D */}
         <div className="relative min-w-0 flex-1">
           <div ref={canvasHostRef} className="absolute inset-0" />
 
-          {!hasDice && (
-            <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-3 pb-4">
-              <div className="max-w-[230px] rounded-xl border border-brass-500/25 bg-argus-950/70 px-4 py-2.5 text-center backdrop-blur-[2px]">
-                <p className="text-[11px] font-medium leading-snug text-parchment-100/90">
-                  Arraste um dado da coluna para a bandeja
-                </p>
-                <p className="mt-1 font-mono text-[9px] leading-snug text-brass-400/80">
-                  ou clique em Rolar para jogar a parada
-                </p>
-              </div>
-            </div>
-          )}
-
           {rollingUi && (
-            <div className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full border border-brass-500/40 bg-argus-950/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-brass-400 backdrop-blur-[2px]">
+            <div className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-brass-500/40 bg-[#0a1510]/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-brass-400 backdrop-blur-[2px]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brass-400" />
               Rolando...
             </div>
           )}
 
           {dragOver && (
-            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-brass-400 bg-argus-950/35">
-              <span className="rounded-lg border border-brass-400/50 bg-argus-950/90 px-3 py-1.5 font-mono text-[10px] font-semibold text-brass-400">
+            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-brass-400 bg-[#0a1510]/35">
+              <span className="rounded-lg border border-brass-400/50 bg-[#0a1510]/90 px-3 py-1.5 font-mono text-[10px] font-semibold text-brass-400">
                 Solte o dado na bandeja
               </span>
             </div>
-          )}
-
-          {hasDice && (
-            <button
-              type="button"
-              onClick={handleClearClick}
-              title="Limpar bandeja"
-              className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1 rounded-lg border border-brass-500/30 bg-argus-950/80 px-2 py-1 font-mono text-[9px] font-semibold text-parchment-100/80 backdrop-blur-[2px] transition hover:border-brass-400/60 hover:text-brass-400"
-            >
-              <Eraser className="h-3 w-3" aria-hidden="true" />
-              Limpar bandeja
-            </button>
           )}
         </div>
       </div>

@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { motion } from '../../motion/tokens';
-import { usePrefersReducedMotion } from '../../motion/usePrefersReducedMotion';
+import React from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 export type StepDirection = 'forward' | 'back';
 
@@ -12,9 +11,11 @@ interface StepTransitionProps {
   className?: string;
 }
 
+const EASE_SMOOTH: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 /**
- * Transição direcional entre etapas: avançar entra da direita, voltar entra
- * da esquerda. Usa apenas transform + opacity (sem layout shift) e respeita
+ * Transição direcional entre etapas com AnimatePresence: avançar entra da
+ * direita, voltar entra da esquerda (fade + 14px, 0.28s). Respeita
  * prefers-reduced-motion.
  */
 export const StepTransition: React.FC<StepTransitionProps> = ({
@@ -23,41 +24,22 @@ export const StepTransition: React.FC<StepTransitionProps> = ({
   children,
   className = '',
 }) => {
-  const reduced = usePrefersReducedMotion();
-  const [shownKey, setShownKey] = useState<string | number>(stepKey);
-  const [entering, setEntering] = useState(false);
-  const prevKeyRef = useRef(stepKey);
-
-  useEffect(() => {
-    if (reduced) {
-      setShownKey(stepKey);
-      setEntering(false);
-      prevKeyRef.current = stepKey;
-      return;
-    }
-    if (stepKey === prevKeyRef.current) return;
-    prevKeyRef.current = stepKey;
-    setShownKey(stepKey);
-    setEntering(true);
-    const timer = window.setTimeout(() => setEntering(false), motion.duration.base);
-    return () => window.clearTimeout(timer);
-  }, [stepKey, reduced]);
-
-  const offset = direction === 'forward' ? 18 : -18;
-  const style: React.CSSProperties = reduced
-    ? {}
-    : {
-        opacity: entering ? 0 : 1,
-        transform: entering
-          ? `translate3d(${offset}px, 0, 0)`
-          : 'translate3d(0, 0, 0)',
-        transition: `opacity ${motion.duration.base}ms ${motion.easing.standard}, transform ${motion.duration.base}ms ${motion.easing.standard}`,
-        willChange: entering ? 'opacity, transform' : undefined,
-      };
+  const reduced = useReducedMotion();
+  const offset = direction === 'forward' ? 14 : -14;
 
   return (
-    <div key={String(shownKey)} className={className} style={style}>
-      {children}
-    </div>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={String(stepKey)}
+        className={className}
+        initial={reduced ? false : { opacity: 0, x: offset }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={reduced ? { opacity: 1 } : { opacity: 0, x: -offset }}
+        transition={{ duration: reduced ? 0 : 0.28, ease: EASE_SMOOTH }}
+        style={{ willChange: 'opacity, transform' }}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
   );
 };

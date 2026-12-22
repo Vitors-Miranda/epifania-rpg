@@ -21,6 +21,7 @@ export interface CampaignMember {
   role: CampaignRole;
   slotIndex: number;
   isReady: boolean;
+  lastSeenAt?: string | null;
   characterId: string | null;
   /** Instância de personagem desta campanha (cópia por snapshot). */
   campaignCharacterId?: string | null;

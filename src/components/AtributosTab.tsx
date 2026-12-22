@@ -15,6 +15,7 @@ interface AtributosTabProps {
   derived: DerivedMaximums;
   usedPoints: number;
   totalPoints: number;
+  skills?: Record<string, number>;
   onChangeAttribute: (key: AttributeKey, delta: number) => void;
   onSelectKeyAttribute: (key: AttributeKey) => void;
   onResetAttributes: () => void;
@@ -26,6 +27,7 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
   derived,
   usedPoints,
   totalPoints,
+  skills,
   onChangeAttribute,
   onSelectKeyAttribute,
   onResetAttributes,
@@ -40,6 +42,7 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
           derived={derived}
           usedPoints={usedPoints}
           totalPoints={totalPoints}
+          skills={skills}
           onChangeAttribute={onChangeAttribute}
           onResetAttributes={onResetAttributes}
         />
@@ -83,8 +86,8 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
                   onClick={() => onSelectKeyAttribute(def.key)}
                   className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
                     selected
-                      ? 'border-argus-800 bg-argus-900 text-parchment-50 shadow-sm'
-                      : 'border-parchment-300 bg-parchment-100/60 text-stone-700 hover:bg-white'
+                      ? 'border-brass-400/60 bg-argus-900 text-stone-100 shadow-sm ring-1 ring-brass-400/25'
+                      : 'border-white/10 bg-white/[0.04] text-stone-200 hover:border-white/20 hover:bg-white/[0.08]'
                   }`}
                 >
                   <div>

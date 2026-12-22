@@ -24,6 +24,8 @@ interface FieldNotebookProps {
   expanded: boolean;
   onToggleExpanded: () => void;
   className?: string;
+  /** Modo livro/diário: sem cabeçalho verde nem botão de expandir. */
+  bookMode?: boolean;
 }
 
 interface QuickInsert {
@@ -70,6 +72,7 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
   expanded,
   onToggleExpanded,
   className = '',
+  bookMode = false,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
@@ -185,12 +188,49 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
     );
   }
 
+  // Status em tinta escura para papel branco limpo (compatível com livro e painel)
+  let bookStatusNode: React.ReactNode;
+  if (isSaving) {
+    bookStatusNode = (
+      <span className="inline-flex items-center gap-1 text-[#92400e]">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Salvando...
+      </span>
+    );
+  } else if (isDirty) {
+    bookStatusNode = (
+      <span className="inline-flex items-center gap-1 text-[#b45309]">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#d97706]" />
+        Editando...
+      </span>
+    );
+  } else if (savedClock) {
+    bookStatusNode = (
+      <span className="inline-flex items-center gap-1 text-[#166534]">
+        <Check className="h-3 w-3" />
+        Salvo às {savedClock}
+      </span>
+    );
+  } else {
+    bookStatusNode = (
+      <span className="inline-flex items-center gap-1 text-[#525252]">
+        <Clock className="h-3 w-3" />
+        Nenhuma anotação salva
+      </span>
+    );
+  }
+
   return (
     <section
       aria-label="Caderneta de Campo"
-      className={`overflow-hidden rounded-xl border border-[#d7c5a0] bg-[#faf6ee] shadow-[0_1px_0_rgba(255,255,255,0.7)_inset,0_2px_10px_rgba(60,42,16,0.10)] ${className}`}
+      className={
+        bookMode
+          ? `overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#ffffff] ${className}`
+          : `overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#ffffff] shadow-[0_1px_0_rgba(255,255,255,0.8)_inset,0_4px_16px_rgba(0,0,0,0.18)] ${className}`
+      }
     >
-      {/* Cabeçalho verde-argus */}
+      {/* Cabeçalho verde-argus (apenas no modo painel) */}
+      {!bookMode && (
       <div className="bg-argus-900 text-parchment-50">
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -240,10 +280,11 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Atalhos de inserção rápida */}
-      <div className="space-y-1.5 border-b border-[#e3d5b5] bg-[#f3ead6]/80 px-2.5 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="space-y-1.5 border-b border-[#e5e7eb] bg-[#f8fafc] px-2.5 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {QUICK_INSERTS.map((item) => {
             const Icon = item.icon;
             return (
@@ -252,9 +293,9 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
                 type="button"
                 onClick={() => insertSnippet(item.snippet)}
                 title={`Inserir cabeçalho de ${item.label.toLowerCase()} no cursor`}
-                className="inline-flex items-center gap-1 rounded-full border border-argus-800/20 bg-white/75 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-argus-900 transition hover:border-brass-500/70 hover:bg-brass-100"
+                className="inline-flex items-center gap-1 rounded-full border border-[#d1d5db] bg-[#ffffff] px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-[#1a1d1a] shadow-sm transition hover:border-[#9ca3af] hover:bg-[#f3f4f6]"
               >
-                <Icon className="h-3 w-3 text-brass-600" />
+                <Icon className="h-3 w-3 text-[#b45309]" />
                 + {item.label}
               </button>
             );
@@ -265,38 +306,34 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
           type="button"
           onClick={appendSceneStamp}
           title="Carimbar data e hora atuais no final da nota"
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-brass-500/60 bg-argus-900 px-2 py-1 font-mono text-[9px] font-semibold uppercase tracking-wide text-brass-400 transition hover:border-brass-400 hover:bg-argus-800"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-[#cbd5e1] bg-[#ffffff] px-2 py-1 font-mono text-[9px] font-semibold uppercase tracking-wide text-[#1f2937] transition hover:border-[#132a21] hover:bg-[#f1f5f9]"
         >
-          <Clock className="h-3 w-3" />
+          <Clock className="h-3 w-3 text-[#b45309]" />
           Carimbo de cena — data e hora no fim da nota
         </button>
       </div>
 
-      {/* Papel pautado com margem sépia */}
-      <div className="relative bg-[#faf6ee]">
+      {/* Folha branca limpa com linhas horizontais sutis e margem esquerda discreta */}
+      <div className="relative bg-[#ffffff]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-7 z-10 w-px bg-[#b9553f]/45"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-[30px] z-10 w-px bg-[#b9553f]/20"
+          className="pointer-events-none absolute inset-y-0 left-7 z-10 w-px bg-[#e5e7eb]"
         />
         <textarea
           ref={textareaRef}
           value={content}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          rows={expanded ? 17 : 8}
+          rows={bookMode ? 14 : expanded ? 17 : 8}
           spellCheck={false}
           aria-label="Texto da caderneta de campo"
           placeholder={
             'Anote pistas, nomes de suspeitos, códigos e impressões da cena...\n\nUse • ou - para listas. Os atalhos acima inserem cabeçalhos prontos.'
           }
-          className="relative block w-full resize-none bg-transparent px-3 py-2 pl-10 font-mono text-[13px] leading-7 text-stone-800 outline-none placeholder:text-stone-400/80 focus:bg-[#fffdf7]/60"
+          className="relative block w-full resize-none bg-[#ffffff] px-3 py-2 pl-10 font-mono text-[13px] leading-7 text-[#1a1d1a] outline-none placeholder:text-[#737373] focus:bg-[#fdfdfc]"
           style={{
             backgroundImage:
-              'repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, rgba(122, 92, 42, 0.17) 27px, rgba(122, 92, 42, 0.17) 28px)',
+              'repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, #e5e7eb 27px, #e5e7eb 28px)',
             backgroundSize: '100% 28px',
             backgroundPosition: '0 8px',
             backgroundAttachment: 'local',
@@ -304,21 +341,24 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
         />
       </div>
 
-      {/* Rodapé com fallback manual */}
-      <div className="flex items-center justify-between gap-2 border-t border-[#e3d5b5] bg-[#f3ead6]/70 px-2.5 py-1.5">
-        <span className="min-w-0 truncate font-mono text-[9px] text-stone-500">
-          Salvamento automático • {content.length} caracteres
+      {/* Rodapé claro de alto contraste */}
+      <div className="flex items-center justify-between gap-2 border-t border-[#e5e7eb] bg-[#fdfdfc] px-3 py-2">
+        <span className="min-w-0 truncate font-mono text-[10px] text-[#525252]">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            {bookStatusNode}
+            <span className="text-[#737373]">• {content.length} car.</span>
+          </span>
         </span>
         <button
           type="button"
           onClick={onSaveNow}
           disabled={isSaving}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#132a21] px-2.5 py-1 font-mono text-[10px] font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#132a21] px-3 py-1 font-mono text-[10px] font-semibold text-[#ffffff] shadow-sm transition hover:bg-[#1b3a2e] disabled:cursor-not-allowed disabled:bg-[#d1d5db] disabled:text-[#525252]"
         >
           {isSaving ? (
-            <Loader2 className="h-3 w-3 animate-spin text-brass-400" />
+            <Loader2 className="h-3 w-3 animate-spin text-[#e5c16c]" />
           ) : (
-            <Save className="h-3 w-3 text-brass-400" />
+            <Save className="h-3 w-3 text-[#e5c16c]" />
           )}
           Salvar
         </button>

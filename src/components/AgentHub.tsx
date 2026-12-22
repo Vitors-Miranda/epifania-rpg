@@ -42,8 +42,11 @@ interface AgentHubProps {
   onPublishDraft?: (agent: CharacterSheetState) => Promise<void>;
   onCreateAgent: () => void;
   onDeleteAgent: (id: string) => Promise<void>;
+  onDeleteCharacter?: (id: string) => Promise<void>;
   onBack?: () => void;
   onRetryConnection: () => void;
+  /** Catálogo somente consulta (jogador): sem criar/editar/excluir/selecionar. */
+  readOnly?: boolean;
 }
 
 /**
@@ -66,6 +69,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
   onCreateAgent,
   onDeleteAgent,
   onRetryConnection,
+  readOnly = false,
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -132,7 +136,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
             type="button"
             disabled={busyAgentId !== null || Boolean(apiError && usingLocalCache)}
             onClick={onCreateAgent}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brass-500 px-4 py-2 text-xs font-bold text-argus-950 shadow-sm transition hover:bg-brass-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`${readOnly ? 'hidden' : 'inline-flex'} items-center gap-1.5 rounded-xl bg-[#d99b38] px-4 py-2 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400`}
           >
             <Plus className="h-4 w-4" />
             Novo Personagem
@@ -199,17 +203,17 @@ export const AgentHub: React.FC<AgentHubProps> = ({
           type="button"
           disabled={busyAgentId !== null || Boolean(apiError && usingLocalCache)}
           onClick={onCreateAgent}
-          className="epi-hover-card epi-hover-card--sm group flex min-h-[290px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-60"
+          className={`${readOnly ? 'hidden' : 'epi-hover-card epi-hover-card--sm group flex'} min-h-[290px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-60`}
         >
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-brass-400/30 bg-brass-500/10 text-brass-300 shadow-sm transition group-hover:scale-105 group-hover:bg-brass-500/20">
             <Plus className="h-7 w-7" />
           </div>
           <span className="font-editorial text-xl font-semibold text-white">
-            + Criar Novo Agente
+            + Criar Novo Investigador
           </span>
           <p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400">
-            Criação guiada em 5 etapas: Identificação, 14 pts de Atributos, até
-            10 pts de Perícias, Especialidades/Dons e Equipamento Inicial.
+            Criação guiada em 6 etapas: Identificação, 14 pts de Atributos, até
+            10 pts de Perícias, Especialidades/Dons, Equipamento e Revisão.
           </p>
         </button>
 
@@ -259,6 +263,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
               tabIndex={0}
               aria-busy={isBusy}
               onClick={() => {
+                if (readOnly) return;
                 if (busyAgentId !== null || isConfirming) return;
                 if (!pendingCampaign && isDraft) {
                   onEditAgent(agent);
@@ -267,6 +272,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                 void onSelectAgent(agent);
               }}
               onKeyDown={(event) => {
+                if (readOnly) return;
                 if (
                   event.target === event.currentTarget &&
                   (event.key === 'Enter' || event.key === ' ') &&
@@ -437,7 +443,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                           </>
                         )}
                       </span>
-                      {agentId && (
+                      {!readOnly && agentId && (
                         <div className="flex shrink-0 items-center gap-0.5">
                           {isDraft && onPublishDraft && !apiError && (
                             <button

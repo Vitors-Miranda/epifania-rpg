@@ -317,6 +317,115 @@ body,
   }
 }
 
+/* ==========================================================================
+   Padrão visual da Tela de Início: atmosfera verde-esmeralda no topo
+   ========================================================================== */
+.epi-atmos {
+  background-color: #080b0a;
+  background-image: radial-gradient(circle at 22% 0%, rgba(16, 42, 32, 0.95) 0%, rgba(11, 19, 16, 0.55) 30%, transparent 58%),
+    radial-gradient(circle at 78% 0%, rgba(212, 168, 83, 0.1) 0%, transparent 38%),
+    radial-gradient(circle at 78% 6%, rgba(65, 104, 83, 0.32) 0%, transparent 45%),
+    linear-gradient(160deg, #10241d 0%, #0b1310 34%, #0a0c0a 66%, #080b0a 100%);
+  background-repeat: no-repeat;
+}
+
+/* Cursor personalizado ativo (apenas ponteiro fino, definido pelo CustomCursor) */
+html.epi-cursor-hidden,
+html.epi-cursor-hidden *,
+html.epi-cursor-hidden *::before,
+html.epi-cursor-hidden *::after {
+  cursor: none !important;
+}
+/* Campos de texto mantêm o cursor nativo (I-beam) legível */
+html.epi-cursor-hidden input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='button']):not([type='submit']):not([type='color']),
+html.epi-cursor-hidden textarea,
+html.epi-cursor-hidden [contenteditable='true'] {
+  cursor: text !important;
+}
+
+/* Cursor personalizado: contentor externo só com translate3d; miolo centrado */
+.epi-cursor-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+.epi-cursor-host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  will-change: transform;
+  transform: translate3d(-100px, -100px, 0);
+}
+.epi-cursor-host[data-visible='1'] {
+  opacity: 1;
+}
+.epi-cursor__dot,
+.epi-cursor__ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  transform-origin: center center;
+}
+.epi-cursor__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #ecd08c;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%) scale(1);
+}
+.epi-cursor-host[data-pressed='1'] .epi-cursor__dot {
+  transform: translate(-50%, -50%) scale(0.65);
+}
+.epi-cursor-host[data-variant='pointer'] .epi-cursor__dot {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+.epi-cursor__ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 1px solid rgba(212, 168, 83, 0.62);
+  background: transparent;
+  transform: translate(-50%, -50%) scale(1);
+  transition: width 0.16s ease, height 0.16s ease, border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+.epi-cursor-host[data-variant='pointer'] .epi-cursor__ring {
+  width: 26px;
+  height: 26px;
+  border-color: rgba(217, 155, 56, 0.95);
+  background: rgba(217, 155, 56, 0.1);
+}
+.epi-cursor-host[data-pressed='1'] .epi-cursor__ring {
+  transform: translate(-50%, -50%) scale(0.86);
+}
+
+/* Scrollbar sépia discreta das páginas do livro/diário */
+.epifania-book-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(122, 92, 42, 0.5) transparent;
+}
+.epifania-book-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.epifania-book-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.epifania-book-scroll::-webkit-scrollbar-thumb {
+  background: rgba(122, 92, 42, 0.45);
+  border-radius: 9999px;
+}
+.epifania-book-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(122, 92, 42, 0.7);
+}
+
 /* Scrollbar escura para o shell e telas dark */
 .epifania-scroll::-webkit-scrollbar {
   width: 8px;

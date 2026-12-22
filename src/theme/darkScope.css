@@ -2,7 +2,7 @@
 .epifania-dark .bg-amber-100 { background-color: rgba(217,119,6, 0.14); }
 .epifania-dark .bg-amber-100\/90 { background-color: rgba(245,158,11, 0.6); }
 .epifania-dark .bg-amber-300 { background-color: rgba(245,158,11, 0.2); }
-.epifania-dark .bg-amber-400 { background-color: rgba(245,158,11, 0.2); }
+.epifania-dark .bg-amber-400 { background-color: rgb(251, 191, 36); }
 .epifania-dark .bg-amber-50 { background-color: rgba(217,119,6, 0.14); }
 .epifania-dark .bg-amber-50\/60 { background-color: rgba(245,158,11, 0.6); }
 .epifania-dark .bg-amber-50\/90 { background-color: rgba(245,158,11, 0.6); }
@@ -245,7 +245,7 @@
 .epifania-dark .text-argus-700 { color: rgb(212,168,83); }
 .epifania-dark .text-argus-800 { color: rgb(212,168,83); }
 .epifania-dark .text-argus-900 { color: rgb(212,168,83); }
-.epifania-dark .text-argus-950 { color: rgb(212,168,83); }
+.epifania-dark .text-argus-950 { color: #0b0f0d; }
 .epifania-dark .text-brass-200 { color: rgb(240,214,160); }
 .epifania-dark .text-brass-300 { color: rgb(232,198,122); }
 .epifania-dark .text-brass-400 { color: rgb(212,168,83); }
