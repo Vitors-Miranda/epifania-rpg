@@ -199,7 +199,7 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-950/60 p-4 backdrop-blur-sm"
+      className="epifania-dark fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-950/60 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) onClose();
       }}
@@ -209,7 +209,7 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
         aria-modal="true"
         aria-label="Enviar recompensa"
         onSubmit={handleSubmit}
-        className="my-6 w-full max-w-2xl overflow-hidden rounded-2xl border border-brass-500/40 bg-parchment-50 text-stone-900 shadow-2xl"
+        className="epi-pop my-6 w-full max-w-2xl overflow-hidden rounded-2xl border border-brass-500/40 bg-parchment-50 text-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 bg-argus-900 px-5 py-3.5 text-parchment-50">
           <div className="flex items-center gap-2.5">

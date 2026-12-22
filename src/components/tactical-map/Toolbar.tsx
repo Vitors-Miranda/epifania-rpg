@@ -1,6 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlignCenter,
+  PanelLeftClose,
+  PanelLeftOpen,
   AlignLeft,
   AlignRight,
   CloudFog,
@@ -117,14 +119,43 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 }) => {
   const bgInputRef = useRef<HTMLInputElement | null>(null);
   const tokensInputRef = useRef<HTMLInputElement | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+
+  if (collapsed) {
+    return (
+      <div
+        className="pointer-events-none absolute left-4 top-4 z-30 select-none"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          title="Mostrar ferramentas do Mestre"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-zinc-100 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
+        >
+          <PanelLeftOpen className="h-4 w-4 text-amber-400" />
+          Ferramentas
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
       className="pointer-events-none absolute left-4 top-4 z-30 flex max-w-[calc(100%-2rem)] flex-col items-start gap-2 select-none"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {/* Barra Principal Flutuante */}
+      {/* Barra Principal Flutuante (retrátil) */}
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 p-1.5 text-zinc-100 shadow-2xl backdrop-blur-md">
+        <button
+          type="button"
+          onClick={() => setCollapsed(true)}
+          title="Recolher ferramentas (mapa em tela cheia)"
+          aria-label="Recolher ferramentas"
+          className="inline-flex items-center rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
+        >
+          <PanelLeftClose className="h-4 w-4" />
+        </button>
         <input
           ref={bgInputRef}
           type="file"

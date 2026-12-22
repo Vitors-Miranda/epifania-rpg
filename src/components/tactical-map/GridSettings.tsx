@@ -15,7 +15,7 @@ export const GridSettings: React.FC<GridSettingsProps> = ({
 }) => {
   return (
     <aside
-      className="pointer-events-auto absolute right-4 top-4 z-30 w-72 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 p-4 text-xs text-zinc-100 shadow-2xl backdrop-blur-md select-none"
+      className="epi-popover pointer-events-auto absolute right-4 top-4 z-30 w-72 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 p-4 text-xs text-zinc-100 shadow-2xl backdrop-blur-md select-none"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="mb-3 flex items-center justify-between border-b border-zinc-800 pb-2.5">

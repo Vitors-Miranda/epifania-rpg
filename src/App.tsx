@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Info } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Info, TrainFront } from 'lucide-react';
 import { campaignConfig, type AttributeKey } from './config/campaignConfig';
 import { AgentHub } from './components/AgentHub';
 import { AtributosTab } from './components/AtributosTab';
@@ -19,6 +19,9 @@ import { EspecialidadesTab } from './components/EspecialidadesTab';
 import { FichaTab } from './components/FichaTab';
 import { IdentidadeTab } from './components/IdentidadeTab';
 import { OnboardingWizard } from './components/OnboardingWizard';
+import { AppShell, type HomeSection } from './components/AppShell';
+import { HomeCatalog } from './components/HomeCatalog';
+import { PageTransition } from './components/motion/PageTransition';
 import { Sidebar } from './components/Sidebar';
 import { PlayerFloatingDock } from './components/tactical-map/PlayerFloatingDock';
 import { TacticalMapTab } from './components/tactical-map/TacticalMapTab';
@@ -165,6 +168,8 @@ const TAB_HEADER_COPY: Record<
 
 export function App() {
   const [viewMode, setViewMode] = useState<AppViewMode>('campaigns');
+  /** Aba ativa do shell dark: Início (catálogo), Personagem ou Campanha. */
+  const [homeSection, setHomeSection] = useState<HomeSection>('inicio');
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [activeCampaign, setActiveCampaign] = useState<Campaign | null>(null);
   const [displayName, setDisplayName] = useState<string>(
@@ -283,11 +288,15 @@ export function App() {
     setIsLoadingCampaigns(true);
     setApiError(null);
     try {
-      const [campsRes, catRes] = await Promise.all([
+      const [campsRes, catRes, charsRes] = await Promise.all([
         fetchCampaigns(),
         fetchCatalog(),
+        fetchCharacters(),
       ]);
       setCampaigns(campsRes);
+      setCharacters(charsRes);
+      cacheAgents(charsRes);
+      setLocalDrafts(loadLocalDrafts());
       if (catRes.items.length > 0) setCatalogItems(catRes.items);
       if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
     } catch (err) {
@@ -612,11 +621,25 @@ export function App() {
     showToast(`Sala "${created.name}" criada!`, 'success');
   };
 
-  /** Abre a área Personagens do menu inicial (catálogo, sem campanha). */
+  /** Navegação pelo menu lateral global (visível em todas as rotas, exceto mapas). */
+  const handleShellNavigate = (section: HomeSection) => {
+    setHomeSection(section);
+    if (viewMode !== 'campaigns') {
+      setViewMode('campaigns');
+    }
+    if (section === 'personagem') {
+      void loadHubData();
+    } else {
+      void loadInitialData();
+    }
+  };
+
+  /** Abre a aba Personagem do shell (catálogo, sem campanha). */
   const handleOpenAgents = useCallback(() => {
     setPendingCampaign(null);
     setAgentActionError(null);
-    setViewMode('agents');
+    setHomeSection('personagem');
+    setViewMode('campaigns');
     void loadHubData();
   }, [loadHubData]);
 
@@ -642,6 +665,7 @@ export function App() {
     }
     if (!activeCampaign) setActiveCampaignContext(null);
     setPendingCampaign(null);
+    setHomeSection('campanha');
     setViewMode('campaigns');
   };
 
@@ -854,6 +878,7 @@ export function App() {
     setActiveCampaignContext(null);
     setActiveCampaign(null);
     setLastCampaignId(null);
+    setHomeSection('campanha');
     setViewMode('campaigns');
     void loadInitialData();
   };
@@ -884,6 +909,7 @@ export function App() {
           setActiveCampaignContext(null);
           setActiveCampaign(null);
           setLastCampaignId(null);
+          setHomeSection('inicio');
           setViewMode('campaigns');
           showToast(message, 'info');
           void loadInitialData();
@@ -921,7 +947,8 @@ export function App() {
     if (autoResumeAttemptedRef.current) return;
     if (isLoadingCampaigns || apiError) return;
     autoResumeAttemptedRef.current = true;
-    if (viewMode !== 'campaigns') return;
+    // O app abre na tela Início (catálogo); retomar é um clique no card.
+    if (viewMode !== 'campaigns' || homeSection !== 'campanha') return;
 
     const lastId = getLastCampaignId();
     if (!lastId) return;
@@ -1034,7 +1061,8 @@ export function App() {
   const handleReturnToHub = async () => {
     // Ficha aberta pelo catálogo de Personagens: volta para a área Personagens
     if (sheetContext === 'catalog') {
-      setViewMode('agents');
+      setHomeSection('personagem');
+      setViewMode('campaigns');
       void loadHubData();
       return;
     }
@@ -1144,6 +1172,26 @@ export function App() {
     }
   };
 
+  /** Guarda o agente em construção (wizard) como rascunho local do catálogo. */
+  const handleSaveWizardDraft = (draftSheet: CharacterSheetState) => {
+    const prepared: CharacterSheetState = {
+      ...draftSheet,
+      identity: {
+        ...draftSheet.identity,
+        firstName: draftSheet.identity.firstName.trim() || 'Novo',
+        lastName: draftSheet.identity.lastName.trim() || 'Investigador',
+        archetype:
+          draftSheet.identity.archetype.trim() || 'Investigador de Campo',
+      },
+    };
+    const saved = saveLocalDraft(prepared);
+    setLocalDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+    showToast(
+      `Rascunho "${getFullName(saved.identity.firstName, saved.identity.lastName)}" guardado no catálogo local.`,
+      'success'
+    );
+  };
+
   const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
     const createdFullName = getFullName(
       newSheet.identity.firstName,
@@ -1166,7 +1214,8 @@ export function App() {
         );
       }
       setOnboardingOrigin('hub');
-      setViewMode('agents');
+      setHomeSection('personagem');
+      setViewMode('campaigns');
       return;
     }
 
@@ -1883,21 +1932,72 @@ export function App() {
     </div>
   ) : null;
 
+  // Shell dark (Início, Personagem, Campanha) — abas principais do menu lateral
   if (viewMode === 'campaigns') {
+    const catalogAgents = [...localDrafts, ...characters];
     return (
       <>
-        <CampaignHome
-          campaigns={campaigns}
-          isLoading={isLoadingCampaigns}
-          apiError={apiError}
-          displayName={displayName}
-          onChangeDisplayName={handleChangeDisplayName}
-          onRetryConnection={() => void loadInitialData()}
-          onCreateCampaign={handleCreateCampaign}
-          onEnterCampaign={handleEnterCampaignFromHome}
-          onOpenAgents={handleOpenAgents}
-          onRequestGmAccess={handleRequestGmAccess}
-        />
+        <AppShell active={homeSection} onChange={handleShellNavigate}>
+          <PageTransition routeKey={`home-${homeSection}`}>
+          {homeSection === 'inicio' && (
+            <HomeCatalog
+              campaigns={campaigns}
+              characters={catalogAgents}
+              isLoadingCampaigns={isLoadingCampaigns}
+              isLoadingCharacters={isLoadingHub}
+              apiError={apiError}
+              displayName={displayName}
+              activeAgentId={activeAgentId}
+              onEnterCampaign={handleEnterCampaignFromHome}
+              onOpenCampaigns={() => setHomeSection('campanha')}
+              onOpenCharacters={handleOpenAgents}
+              onCreateCharacter={() => {
+                setOnboardingOrigin('agents');
+                setViewMode('onboarding');
+              }}
+              onEditCharacter={handleEditCatalogCharacter}
+              onRetry={() => void loadInitialData()}
+              onCreateCampaign={handleCreateCampaign}
+            />
+          )}
+
+          {homeSection === 'personagem' && (
+            <AgentHub
+              agents={catalogAgents}
+              isLoading={isLoadingHub}
+              apiError={apiError}
+              usingLocalCache={usingLocalAgentCache}
+              activeAgentId={activeAgentId}
+              pendingCampaign={null}
+              busyAgentId={busyAgentId}
+              actionError={agentActionError}
+              onSelectAgent={handleSelectAgent}
+              onEditAgent={handleEditCatalogCharacter}
+              onPublishDraft={handlePublishDraft}
+              onCreateAgent={() => {
+                setOnboardingOrigin('agents');
+                setViewMode('onboarding');
+              }}
+              onDeleteAgent={handleDeleteCharacter}
+              onRetryConnection={() => void loadHubData()}
+            />
+          )}
+
+          {homeSection === 'campanha' && (
+            <CampaignHome
+              campaigns={campaigns}
+              isLoading={isLoadingCampaigns}
+              apiError={apiError}
+              displayName={displayName}
+              onChangeDisplayName={handleChangeDisplayName}
+              onRetryConnection={() => void loadInitialData()}
+              onCreateCampaign={handleCreateCampaign}
+              onEnterCampaign={handleEnterCampaignFromHome}
+              onRequestGmAccess={handleRequestGmAccess}
+            />
+          )}
+          </PageTransition>
+        </AppShell>
         {toastPortal}
       </>
     );
@@ -1911,56 +2011,65 @@ export function App() {
         : null;
     return (
       <>
-        <InvestigatorPicker
-          campaign={pendingCampaign}
-          instances={campaignChars}
-          catalog={[...localDrafts, ...characters]}
-          isLoading={isLoadingHub || isLoadingCampaignChars}
-          apiError={apiError}
-          selectedInstanceId={selectedInstanceId}
-          busyKey={pickerBusyKey}
-          actionError={agentActionError}
-          onPick={handlePickCampaignInvestigator}
-          onImport={handleImportCatalogToCampaign}
-          onCreateNew={() => {
-            setOnboardingOrigin('campaign-picker');
-            setViewMode('onboarding');
-          }}
-          onBack={handleAgentsBack}
-          onRetry={() => {
-            void loadHubData();
-            void loadCampaignCharacters(pendingCampaign.id);
-          }}
-        />
+        <AppShell active="campanha" onChange={handleShellNavigate}>
+          <PageTransition routeKey={`picker-${pendingCampaign.id}`}>
+            <div className="epifania-dark min-h-full">
+              <InvestigatorPicker
+                campaign={pendingCampaign}
+                instances={campaignChars}
+                catalog={[...localDrafts, ...characters]}
+                isLoading={isLoadingHub || isLoadingCampaignChars}
+                apiError={apiError}
+                selectedInstanceId={selectedInstanceId}
+                busyKey={pickerBusyKey}
+                actionError={agentActionError}
+                onPick={handlePickCampaignInvestigator}
+                onImport={handleImportCatalogToCampaign}
+                onCreateNew={() => {
+                  setOnboardingOrigin('campaign-picker');
+                  setViewMode('onboarding');
+                }}
+                onBack={handleAgentsBack}
+                onRetry={() => {
+                  void loadHubData();
+                  void loadCampaignCharacters(pendingCampaign.id);
+                }}
+              />
+            </div>
+          </PageTransition>
+        </AppShell>
         {toastPortal}
       </>
     );
   }
 
-  // Área Personagens do menu inicial (catálogo, sem campanha)
+  // Fallback: área Personagens sem campanha pendente dentro do shell
   if (viewMode === 'agents') {
     return (
       <>
-        <AgentHub
-          agents={[...localDrafts, ...characters]}
-          isLoading={isLoadingHub}
-          apiError={apiError}
-          usingLocalCache={usingLocalAgentCache}
-          activeAgentId={activeAgentId}
-          pendingCampaign={pendingCampaign}
-          busyAgentId={busyAgentId}
-          actionError={agentActionError}
-          onSelectAgent={handleSelectAgent}
-          onEditAgent={handleEditCatalogCharacter}
-          onPublishDraft={handlePublishDraft}
-          onCreateAgent={() => {
-            setOnboardingOrigin('agents');
-            setViewMode('onboarding');
-          }}
-          onDeleteAgent={handleDeleteCharacter}
-          onBack={handleAgentsBack}
-          onRetryConnection={() => void loadHubData()}
-        />
+        <AppShell active="personagem" onChange={handleShellNavigate}>
+          <PageTransition routeKey="catalog">
+          <AgentHub
+            agents={[...localDrafts, ...characters]}
+            isLoading={isLoadingHub}
+            apiError={apiError}
+            usingLocalCache={usingLocalAgentCache}
+            activeAgentId={activeAgentId}
+            pendingCampaign={null}
+            busyAgentId={busyAgentId}
+            actionError={agentActionError}
+            onSelectAgent={handleSelectAgent}
+            onEditAgent={handleEditCatalogCharacter}
+            onPublishDraft={handlePublishDraft}
+            onCreateAgent={() => {
+              setOnboardingOrigin('agents');
+              setViewMode('onboarding');
+            }}
+            onDeleteAgent={handleDeleteCharacter}
+            onRetryConnection={() => void loadHubData()}
+          />
+          </PageTransition>
+        </AppShell>
         {toastPortal}
       </>
     );
@@ -1969,19 +2078,25 @@ export function App() {
   if (viewMode === 'lobby' && activeCampaign) {
     return (
       <>
-        <CampaignLobby
-          campaign={activeCampaign}
-          displayName={displayName}
-          onChangeDisplayName={handleLobbyDisplayNameChange}
-          onSwitchSlot={handleSwitchLobbySlot}
-          onToggleReady={handleToggleReady}
-          onStartOrEnterTable={handleStartOrEnterTable}
-          onLeaveLobby={handleLeaveLobby}
-          onRequestGmAccess={(pass) =>
-            handleRequestGmAccess(activeCampaign, pass)
-          }
-          onChangeAgent={handleChangeAgent}
-        />
+        <AppShell active="campanha" onChange={handleShellNavigate}>
+          <PageTransition routeKey={`lobby-${activeCampaign.id}`}>
+            <div className="epifania-dark min-h-full">
+              <CampaignLobby
+                campaign={activeCampaign}
+                displayName={displayName}
+                onChangeDisplayName={handleLobbyDisplayNameChange}
+                onSwitchSlot={handleSwitchLobbySlot}
+                onToggleReady={handleToggleReady}
+                onStartOrEnterTable={handleStartOrEnterTable}
+                onLeaveLobby={handleLeaveLobby}
+                onRequestGmAccess={(pass) =>
+                  handleRequestGmAccess(activeCampaign, pass)
+                }
+                onChangeAgent={handleChangeAgent}
+              />
+            </div>
+          </PageTransition>
+        </AppShell>
         {pendingGrantsModal}
         {toastPortal}
       </>
@@ -1994,6 +2109,7 @@ export function App() {
     const npcChars = campaignChars.filter((c) => c.isNpc);
     return (
       <>
+        <AppShell active="campanha" onChange={handleShellNavigate}>
         <MasterWorkspace
           campaignName={activeCampaign.name}
           campaignCode={activeCampaign.code}
@@ -2014,8 +2130,20 @@ export function App() {
             pendingGrants.filter((g) => g.status === 'pending').length
           }
           onSendGrants={handleSendGrants}
+          notesPanel={
+            <div className="epifania-dark">
+              <GmTablesTab
+                campaignId={activeCampaign.id}
+                campaignName={activeCampaign.name}
+                refreshTick={gmRefreshTick}
+                onToast={showToast}
+              />
+            </div>
+          }
         >
           {masterSection === 'characters' ? (
+            <div className="epifania-dark min-h-full">
+            <PageTransition routeKey="master-characters" className="h-full">
             <CharacterHub
               embedded
               characters={campaignChars}
@@ -2037,22 +2165,15 @@ export function App() {
               }}
               onDeleteCharacter={handleDeleteCampaignCharacter}
             />
+            </PageTransition>
+            </div>
           ) : (
-            <>
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <TacticalMapTab engine={mapEngine} />
-              </div>
-              <div className="max-h-[38vh] shrink-0 overflow-y-auto border-t border-parchment-300 bg-parchment-100 px-6 py-5">
-                <GmTablesTab
-                  campaignId={activeCampaign.id}
-                  campaignName={activeCampaign.name}
-                  refreshTick={gmRefreshTick}
-                  onToast={showToast}
-                />
-              </div>
-            </>
+            <div className="relative h-full min-h-0 w-full flex-1 overflow-hidden">
+              <TacticalMapTab engine={mapEngine} />
+            </div>
           )}
         </MasterWorkspace>
+        </AppShell>
         {toastPortal}
       </>
     );
@@ -2061,91 +2182,135 @@ export function App() {
   if (viewMode === 'hub') {
     return (
       <>
-        <CharacterHub
-          characters={characters}
-          isLoading={isLoadingHub}
-          apiError={apiError}
-          campaignName={activeCampaign?.name}
-          campaignCode={activeCampaign?.code}
-          memberRole={currentRole}
-          onReturnToLobby={
-            activeCampaign ? () => void handleReturnToLobby() : undefined
-          }
-          onRetryConnection={() => void loadHubData(activeCampaign?.id)}
-          onSelectCharacter={(char) => void handleSelectCharacter(char)}
-          onStartOnboarding={() => {
-            setOnboardingOrigin('hub');
-            setViewMode('onboarding');
-          }}
-          onDeleteCharacter={handleDeleteCharacter}
-        />
+        <AppShell active="campanha" onChange={handleShellNavigate}>
+          <PageTransition routeKey="character-hub">
+            <div className="epifania-dark min-h-full">
+              <CharacterHub
+                characters={characters}
+                isLoading={isLoadingHub}
+                apiError={apiError}
+                campaignName={activeCampaign?.name}
+                campaignCode={activeCampaign?.code}
+                memberRole={currentRole}
+                onReturnToLobby={
+                  activeCampaign ? () => void handleReturnToLobby() : undefined
+                }
+                onRetryConnection={() => void loadHubData(activeCampaign?.id)}
+                onSelectCharacter={(char) => void handleSelectCharacter(char)}
+                onStartOnboarding={() => {
+                  setOnboardingOrigin('hub');
+                  setViewMode('onboarding');
+                }}
+                onDeleteCharacter={handleDeleteCharacter}
+              />
+            </div>
+          </PageTransition>
+        </AppShell>
         {toastPortal}
       </>
     );
   }
 
   if (viewMode === 'onboarding') {
+    const onboardingShell: HomeSection =
+      onboardingOrigin === 'agents' ? 'personagem' : 'campanha';
     return (
-      <OnboardingWizard
-        catalogItems={catalogItems}
-        catalogAbilities={catalogAbilities}
-        allowNpcFlag={currentRole === 'MASTER' && Boolean(activeCampaign)}
-        initialIsNpc={onboardingOrigin === 'master-npc'}
-        onCancel={() => {
-          const origin = onboardingOrigin;
-          setOnboardingOrigin('hub');
-          setViewMode(origin === 'agents' || origin === 'campaign-picker' ? 'agents' : 'hub');
-        }}
-        onComplete={handleCompleteOnboarding}
-      />
+      <>
+        <AppShell active={onboardingShell} onChange={handleShellNavigate}>
+          <PageTransition routeKey={`wizard-${onboardingOrigin}`}>
+            <div className="epifania-dark min-h-full">
+              <OnboardingWizard
+                catalogItems={catalogItems}
+                catalogAbilities={catalogAbilities}
+                allowNpcFlag={currentRole === 'MASTER' && Boolean(activeCampaign)}
+                initialIsNpc={onboardingOrigin === 'master-npc'}
+                onSaveDraft={handleSaveWizardDraft}
+                onCancel={() => {
+                  const origin = onboardingOrigin;
+                  setOnboardingOrigin('hub');
+                  setViewMode(
+                    origin === 'agents' || origin === 'campaign-picker' ? 'agents' : 'hub'
+                  );
+                }}
+                onComplete={handleCompleteOnboarding}
+              />
+            </div>
+          </PageTransition>
+        </AppShell>
+        {toastPortal}
+      </>
     );
   }
 
-  // Visão exclusiva do Jogador (Mapa Tático somente leitura + Floating Dock)
+  // Visão exclusiva do Jogador: Mapa Tático full-bleed (100vw x 100vh, sem navbar)
   if (viewMode === 'player-map') {
     return (
-      <div className="flex h-screen flex-col overflow-hidden bg-zinc-950 text-stone-900">
-        <TopNavbar
-          usedPoints={usedPoints}
-          totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
-          campaignName={activeCampaign?.name}
-          campaignCode={activeCampaign?.code}
-          role="PLAYER"
-          onSwitchInvestigator={() => void handleReturnToHub()}
-          onReturnToLobby={
-            activeCampaign ? () => void handleReturnToLobby() : undefined
-          }
-        />
-
-        <main className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-zinc-950">
-          <TacticalMapTab engine={mapEngine} isReadOnly>
-            <PlayerFloatingDock
-              sheet={sheet}
-              catalogItems={catalogItems}
-              noteContent={playerNote}
-              isSavingNote={isSavingNote}
-              isNoteDirty={playerNote !== lastSavedNoteRef.current}
-              noteSavedAt={noteSavedAt}
-              onChangeNote={setPlayerNote}
-              onSaveNoteNow={() => {
-                if (!activeCampaign?.id) return;
-                setIsSavingNote(true);
-                void saveMyCampaignNote(activeCampaign.id, playerNote)
-                  .then((saved) => {
-                    lastSavedNoteRef.current = playerNote;
-                    setNoteSavedAt(saved.updatedAt);
-                    showToast('Anotações salvas.', 'success');
-                  })
-                  .finally(() => setIsSavingNote(false));
+      <div className="fixed inset-0 z-30 overflow-hidden bg-zinc-950 text-zinc-100">
+        <TacticalMapTab engine={mapEngine} isReadOnly>
+          {/* Controles discretos do jogador (substituem a navbar no mapa) */}
+          <div
+            className="pointer-events-auto absolute left-4 top-4 z-30 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
+              <TrainFront className="h-4 w-4" />
+            </span>
+            <div className="mr-1 min-w-0">
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-brass-400/85">
+                Jogador {activeCampaign?.code ? `• ${activeCampaign.code}` : ''}
+              </p>
+              <p className="max-w-[190px] truncate font-editorial text-sm font-semibold text-white">
+                {activeCampaign?.name ?? campaignConfig.CAMPAIGN_TITLE}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleChangeAgent()}
+              className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+            >
+              Trocar Investigador
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeCampaign) void handleReturnToLobby();
               }}
-              onChangeCurrent={handleChangeCurrent}
-              onPushRoll={handlePushRoll}
-              onDomHazardSanityLoss={handleDomHazardSanityLoss}
-              onUsePride={handleUsePride}
-              onInvokeDomWithStress={handleInvokeDomWithStress}
-            />
-          </TacticalMapTab>
-        </main>
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Lobby
+            </button>
+          </div>
+
+          <PlayerFloatingDock
+            sheet={sheet}
+            catalogItems={catalogItems}
+            noteContent={playerNote}
+            isSavingNote={isSavingNote}
+            isNoteDirty={playerNote !== lastSavedNoteRef.current}
+            noteSavedAt={noteSavedAt}
+            onChangeNote={setPlayerNote}
+            onSaveNoteNow={() => {
+              if (!activeCampaign?.id) return;
+              setIsSavingNote(true);
+              void saveMyCampaignNote(activeCampaign.id, playerNote)
+                .then((saved) => {
+                  lastSavedNoteRef.current = playerNote;
+                  setNoteSavedAt(saved.updatedAt);
+                  showToast('Anotações salvas.', 'success');
+                })
+                .finally(() => setIsSavingNote(false));
+            }}
+            onChangeCurrent={handleChangeCurrent}
+            onPushRoll={handlePushRoll}
+            onDomHazardSanityLoss={handleDomHazardSanityLoss}
+            onUsePride={handleUsePride}
+            onInvokeDomWithStress={handleInvokeDomWithStress}
+            onToggleEquipped={handleToggleEquipped}
+            onRemoveItem={handleRemoveInventoryItem}
+            onAdjustQuantity={handleAdjustConsumableQty}
+          />
+        </TacticalMapTab>
 
         {pendingGrantsModal}
         {toastPortal}
@@ -2153,8 +2318,32 @@ export function App() {
     );
   }
 
+  // Ficha com a aba Mapa Tático ativa: mapa em tela cheia, sem navbar nem Sidebar
+  if (viewMode === 'sheet' && activeTab === 'mapa') {
+    return (
+      <div className="fixed inset-0 z-30 overflow-hidden bg-zinc-950">
+        <TacticalMapTab engine={mapEngine} />
+        <button
+          type="button"
+          onClick={() => setActiveTab('ficha')}
+          className="absolute right-4 top-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Voltar à Ficha
+        </button>
+        {toastPortal}
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-parchment-100 text-stone-900">
+    <>
+    <AppShell
+      active={sheetContext === 'catalog' ? 'personagem' : 'campanha'}
+      onChange={handleShellNavigate}
+    >
+    <PageTransition routeKey={`sheet-${sheetContext}-${activeTab}`} className="h-full">
+    <div className="epifania-dark flex h-full min-h-full flex-col overflow-hidden bg-parchment-100 text-stone-900">
       <TopNavbar
         usedPoints={usedPoints}
         totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
@@ -2322,9 +2511,11 @@ export function App() {
             ))}
         </main>
       </div>
-
-      {toastPortal}
     </div>
+    </PageTransition>
+    </AppShell>
+    {toastPortal}
+    </>
   );
 }
 

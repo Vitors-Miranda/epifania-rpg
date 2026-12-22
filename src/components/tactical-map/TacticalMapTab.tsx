@@ -84,12 +84,8 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
         />
       )}
 
-      {/* Indicador discreto de Zoom e Escala (posicionado à esquerda para Jogadores para não colidir com o Floating Dock) */}
-      <div
-        className={`pointer-events-none absolute bottom-4 z-20 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 font-mono text-[11px] text-zinc-400 shadow-lg backdrop-blur-md ${
-          isReadOnly ? 'left-4' : 'right-4'
-        }`}
-      >
+      {/* Indicador discreto de Zoom e Escala (sempre no canto inferior esquerdo) */}
+      <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 font-mono text-[11px] text-zinc-400 shadow-lg backdrop-blur-md">
         <span>
           Zoom:{' '}
           <strong className="text-amber-400">

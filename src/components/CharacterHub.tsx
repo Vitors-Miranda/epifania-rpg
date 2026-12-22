@@ -277,7 +277,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                       onSelectCharacter(char);
                     }
                   }}
-                  className={`group relative flex min-h-[250px] cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-argus-700/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-argus-700 ${
+                  className={`epi-hover-card group relative flex min-h-[250px] cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-argus-700 ${
                     char.isNpc ? 'border-rose-300' : 'border-parchment-300'
                   }`}
                 >
@@ -287,7 +287,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                       <img
                         src={char.identity.portraitUrl}
                         alt={fullName}
-                        className={`h-14 w-14 shrink-0 rounded-xl border border-brass-400/50 object-cover ${
+                        className={`epi-art h-14 w-14 shrink-0 rounded-xl border border-brass-400/50 object-cover ${
                           char.identity.portraitFilter === 'bw'
                             ? 'grayscale contrast-125'
                             : 'sepia-[0.75] contrast-110'

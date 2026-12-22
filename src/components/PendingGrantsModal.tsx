@@ -79,12 +79,12 @@ export const PendingGrantsModal: React.FC<PendingGrantsModalProps> = ({
   const info = describeGrant(grant);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm">
+    <div className="epifania-dark fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={info.eyebrow}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/50 bg-parchment-50 text-stone-900 shadow-2xl"
+        className="epi-pop w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/50 bg-parchment-50 text-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 bg-argus-900 px-5 py-3.5 text-parchment-50">
           <div className="flex items-center gap-2.5">

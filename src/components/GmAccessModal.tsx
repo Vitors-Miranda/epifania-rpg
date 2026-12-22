@@ -57,7 +57,7 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-stone-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) onClose();
       }}
@@ -66,11 +66,11 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="gm-access-modal-title"
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/40 bg-parchment-50 text-stone-900 shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/30 bg-[#0d1210] text-zinc-100 shadow-2xl"
       >
-        <div className="flex items-start justify-between gap-3 bg-argus-900 px-5 py-4 text-parchment-50">
+        <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] bg-gradient-to-r from-argus-900 to-[#0d1210] px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brass-400/40 bg-argus-800 text-brass-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brass-400/30 bg-argus-800 text-brass-400">
               <Crown className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -91,7 +91,7 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
             disabled={submitting}
             aria-label="Fechar"
             title="Fechar"
-            className="shrink-0 rounded-lg p-1 text-parchment-200 transition hover:bg-argus-800 hover:text-white disabled:opacity-40"
+            className="shrink-0 rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -99,9 +99,9 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
 
         <form onSubmit={handleSubmit}>
           <div className="space-y-4 px-5 py-5">
-            <p className="text-xs leading-relaxed text-stone-600">
+            <p className="text-xs leading-relaxed text-zinc-400">
               Informe a chave da campanha{' '}
-              <strong className="text-stone-900">{campaignName}</strong>. Uma
+              <strong className="text-zinc-100">{campaignName}</strong>. Uma
               chave válida encerra qualquer sessão de Mestre anterior e libera
               as ferramentas do Mestre neste dispositivo.
             </p>
@@ -109,12 +109,12 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
             <div>
               <label
                 htmlFor="gm-access-pass"
-                className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+                className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500"
               >
                 Chave do Mestre
               </label>
               <div className="relative mt-1.5">
-                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
                   ref={inputRef}
                   id="gm-access-pass"
@@ -123,13 +123,13 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
                   onChange={(event) => setPass(event.target.value)}
                   placeholder="Digite a chave"
                   autoComplete="off"
-                  className="w-full rounded-xl border border-parchment-300 bg-white py-2.5 pl-9 pr-3.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-argus-700 focus:outline-none focus:ring-2 focus:ring-argus-700/15"
+                  className="w-full rounded-xl border border-white/10 bg-black/40 py-2.5 pl-9 pr-3.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-brass-400/70 focus:outline-none focus:ring-2 focus:ring-brass-400/15"
                 />
               </div>
-              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-stone-500">
-                <ShieldCheck className="h-3.5 w-3.5 text-argus-700" />
+              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <ShieldCheck className="h-3.5 w-3.5 text-brass-400/80" />
                 Novas campanhas usam a chave padrão{' '}
-                <code className="rounded bg-parchment-200 px-1 font-mono text-[10px] text-stone-700">
+                <code className="rounded bg-white/[0.06] px-1 font-mono text-[10px] text-zinc-200">
                   Mestre
                 </code>{' '}
                 até ser alterada.
@@ -137,34 +137,34 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
             </div>
 
             {error && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-950/40 px-3.5 py-2 text-xs font-medium text-rose-200">
                 {error}
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-parchment-200 bg-parchment-100/50 px-5 py-3.5">
+          <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] bg-black/20 px-5 py-3.5">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-xl border border-parchment-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 transition hover:bg-parchment-100 disabled:opacity-50"
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07] disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-argus-900 px-5 py-2 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-brass-500 px-5 py-2 text-xs font-bold text-argus-950 shadow-sm transition hover:bg-brass-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin text-brass-400" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   Validando...
                 </>
               ) : (
                 <>
-                  <Crown className="h-4 w-4 text-brass-400" />
+                  <Crown className="h-4 w-4" />
                   Entrar como Mestre
                 </>
               )}

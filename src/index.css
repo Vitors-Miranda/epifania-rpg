@@ -1,11 +1,44 @@
+@import './theme/darkScope.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   Tokens de design e motion (espelham src/theme/tokens.ts e src/motion/tokens.ts)
+   ========================================================================== */
+:root {
+  --epi-deep: #080b0a;
+  --epi-surface: #0e1412;
+  --epi-surface-raised: #111815;
+  --epi-border: rgba(255, 255, 255, 0.08);
+  --epi-border-strong: rgba(255, 255, 255, 0.14);
+  --epi-text: #f4f4f5;
+  --epi-text-muted: #a1a1aa;
+  --epi-text-faint: #71717a;
+  --epi-accent: #d4a853;
+  --epi-accent-strong: #b98732;
+  --epi-accent-soft: rgba(212, 168, 83, 0.12);
+  --epi-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --epi-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --epi-dur-fast: 140ms;
+  --epi-dur-base: 200ms;
+  --epi-dur-slow: 320ms;
+  --epi-dur-hover: 180ms;
+  --epi-dur-art: 420ms;
+  --epi-stagger: 40ms;
+}
+
+html,
+body,
+#root {
+  background-color: var(--epi-deep);
+}
+
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #f5f2ea;
+    background-color: #080b0a;
     color: #1c1917;
   }
 
@@ -47,4 +80,252 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #b8ae99;
+}
+
+/* Trilhos de carrossel sem barra visível */
+.epifania-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.epifania-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   Motion: keyframes, stagger, hover de cards e reduced-motion
+   ========================================================================== */
+@keyframes epi-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes epi-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes epi-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes epi-drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Entrada escalonada de grades/itens (delay por --epi-i, 40ms) */
+.epi-stagger > * {
+  animation: epi-fade-up var(--epi-dur-base) var(--epi-ease) both;
+  animation-delay: calc(var(--epi-i, 0) * var(--epi-stagger));
+}
+.epi-stagger > *:nth-child(1) { --epi-i: 0; }
+.epi-stagger > *:nth-child(2) { --epi-i: 1; }
+.epi-stagger > *:nth-child(3) { --epi-i: 2; }
+.epi-stagger > *:nth-child(4) { --epi-i: 3; }
+.epi-stagger > *:nth-child(5) { --epi-i: 4; }
+.epi-stagger > *:nth-child(6) { --epi-i: 5; }
+.epi-stagger > *:nth-child(7) { --epi-i: 6; }
+.epi-stagger > *:nth-child(8) { --epi-i: 7; }
+.epi-stagger > *:nth-child(9) { --epi-i: 8; }
+.epi-stagger > *:nth-child(10) { --epi-i: 9; }
+.epi-stagger > *:nth-child(11) { --epi-i: 10; }
+.epi-stagger > *:nth-child(12) { --epi-i: 11; }
+.epi-stagger > *:nth-child(n + 13) { --epi-i: 12; }
+
+/* Micro-pulso de contadores e seleção de cards */
+@keyframes epi-pulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.epi-pulse {
+  animation: epi-pulse 240ms var(--epi-ease);
+}
+
+/* Popovers, modais e drawers (nunca o canvas do mapa) */
+.epi-pop {
+  animation: epi-pop-in var(--epi-dur-base) var(--epi-ease) both;
+}
+.epi-popover {
+  animation: epi-pop-in var(--epi-dur-fast) var(--epi-ease) both;
+}
+.epi-drawer-in {
+  animation: epi-drawer-in var(--epi-dur-base) var(--epi-ease) both;
+}
+
+/* Hover de cards: elevação e brilho de borda (apenas transform/opacity/cor) */
+.epi-hover-card {
+  transition: transform var(--epi-dur-hover) var(--epi-ease),
+    border-color var(--epi-dur-hover) var(--epi-ease),
+    box-shadow var(--epi-dur-hover) var(--epi-ease);
+}
+.epi-hover-card:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(212, 168, 83, 0.42);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(212, 168, 83, 0.12);
+}
+.epi-hover-card--sm:hover {
+  transform: translate3d(0, -2px, 0);
+}
+.epi-hover-card:active {
+  transform: translate3d(0, -1px, 0);
+}
+
+/* Zoom discreto da arte/retrato dentro do card */
+.epi-art {
+  transition: transform var(--epi-dur-art) var(--epi-ease), opacity var(--epi-dur-hover) var(--epi-ease);
+  will-change: transform;
+}
+.epi-hover-card:hover .epi-art,
+.group:hover .epi-art {
+  transform: scale(1.03);
+}
+
+/* O próprio contêiner .epifania-dark também recebe o remap (não só os filhos) */
+.epifania-dark.bg-parchment-100,
+.epifania-dark.bg-parchment-50,
+.epifania-dark.bg-parchment-100\/80,
+.epifania-dark.bg-white {
+  background-color: rgb(10, 14, 12);
+}
+.epifania-dark.text-stone-900,
+.epifania-dark.text-stone-800,
+.epifania-dark.text-stone-700 {
+  color: rgb(244, 244, 245);
+}
+
+/* Família red (alertas de sobrecarga etc.) no escopo dark */
+.epifania-dark .bg-red-50,
+.epifania-dark .bg-red-50\/70,
+.epifania-dark .bg-red-50\/80,
+.epifania-dark .bg-red-50\/85,
+.epifania-dark .bg-red-50\/90,
+.epifania-dark .bg-red-100,
+.epifania-dark .bg-red-100\/90 {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+.epifania-dark .bg-red-200,
+.epifania-dark .bg-red-300\/70 {
+  background-color: rgba(244, 63, 94, 0.22);
+}
+.epifania-dark .bg-red-600 {
+  background-color: rgb(225, 29, 72);
+}
+.epifania-dark .bg-red-900\/50 {
+  background-color: rgba(127, 29, 29, 0.5);
+}
+.epifania-dark .text-red-200,
+.epifania-dark .text-red-300,
+.epifania-dark .text-red-600,
+.epifania-dark .text-red-700,
+.epifania-dark .text-red-800,
+.epifania-dark .text-red-900 {
+  color: rgb(253, 164, 175);
+}
+.epifania-dark .border-red-200,
+.epifania-dark .border-red-300,
+.epifania-dark .border-red-400,
+.epifania-dark .border-red-500 {
+  border-color: rgba(244, 63, 94, 0.4);
+}
+.epifania-dark .ring-red-400\/50 {
+  --tw-ring-color: rgba(244, 63, 94, 0.5);
+}
+
+/* Remaps pontuais de cores arbitrárias (hex fixos) em componentes legados */
+.epifania-dark .bg-\[\#F7F5EE\],
+.epifania-dark .bg-\[\#faf6ee\],
+.epifania-dark .bg-\[\#f3ead6\],
+.epifania-dark .bg-\[\#fffdf7\] {
+  background-color: rgb(17, 24, 21);
+}
+.epifania-dark .bg-\[\#FBF6E8\] {
+  background-color: rgba(212, 168, 83, 0.12);
+  border-color: rgba(212, 168, 83, 0.4);
+}
+.epifania-dark .bg-\[\#E5C16C\] {
+  background-color: rgb(212, 168, 83);
+}
+.epifania-dark .text-\[\#1D3126\] {
+  color: rgb(232, 198, 122);
+}
+.epifania-dark .text-\[\#9A6F26\] {
+  color: rgb(212, 168, 83);
+}
+.epifania-dark .border-\[\#e3d5b5\],
+.epifania-dark .border-\[\#d7c5a0\],
+.epifania-dark .border-\[\#1D3126\] {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.epifania-dark .border-\[\#E5C16C\] {
+  border-color: rgba(212, 168, 83, 0.4);
+}
+
+/* Respeita prefers-reduced-motion em todo o site */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .epi-stagger > *,
+  .epi-pop,
+  .epi-popover,
+  .epi-drawer-in,
+  .epi-pulse {
+    animation: none !important;
+  }
+  .epi-hover-card:hover,
+  .epi-hover-card--sm:hover,
+  .epi-hover-card:active,
+  .epi-hover-card:hover .epi-art,
+  .group:hover .epi-art {
+    transform: none !important;
+  }
+}
+
+/* Scrollbar escura para o shell e telas dark */
+.epifania-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.epifania-scroll::-webkit-scrollbar-thumb {
+  background: #2a2f2c;
+  border-radius: 9999px;
+}
+.epifania-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3c4440;
 }

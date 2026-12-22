@@ -1,0 +1,323 @@
+/* GERADO a partir das classes legadas: escopo dark para telas antigas (ficha, lobby, wizard, modais) */
+.epifania-dark .bg-amber-100 { background-color: rgba(217,119,6, 0.14); }
+.epifania-dark .bg-amber-100\/90 { background-color: rgba(245,158,11, 0.6); }
+.epifania-dark .bg-amber-300 { background-color: rgba(245,158,11, 0.2); }
+.epifania-dark .bg-amber-400 { background-color: rgba(245,158,11, 0.2); }
+.epifania-dark .bg-amber-50 { background-color: rgba(217,119,6, 0.14); }
+.epifania-dark .bg-amber-50\/60 { background-color: rgba(245,158,11, 0.6); }
+.epifania-dark .bg-amber-50\/90 { background-color: rgba(245,158,11, 0.6); }
+.epifania-dark .bg-amber-500 { background-color: rgb(245,158,11); }
+.epifania-dark .bg-amber-500\/10 { background-color: rgba(245,158,11, 0.1); }
+.epifania-dark .bg-amber-500\/20 { background-color: rgba(245,158,11, 0.2); }
+.epifania-dark .bg-amber-950\/25 { background-color: rgba(245,158,11, 0.25); }
+.epifania-dark .bg-amber-950\/30 { background-color: rgba(245,158,11, 0.3); }
+.epifania-dark .bg-amber-950\/90 { background-color: rgba(245,158,11, 0.6); }
+.epifania-dark .bg-argus-100 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-argus-100\/90 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-argus-50 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-argus-50\/75 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-argus-600 { background-color: rgb(16,37,28); }
+.epifania-dark .bg-argus-700 { background-color: rgb(16,37,28); }
+.epifania-dark .bg-argus-800 { background-color: rgb(16,37,28); }
+.epifania-dark .bg-argus-800\/50 { background-color: rgba(27,46,36, 0.5); }
+.epifania-dark .bg-argus-800\/70 { background-color: rgba(27,46,36, 0.7); }
+.epifania-dark .bg-argus-800\/80 { background-color: rgba(27,46,36, 0.8); }
+.epifania-dark .bg-argus-900 { background-color: rgb(16,37,28); }
+.epifania-dark .bg-argus-900\/10 { background-color: rgba(27,46,36, 0.1); }
+.epifania-dark .bg-argus-950\/15 { background-color: rgba(27,46,36, 0.15); }
+.epifania-dark .bg-argus-950\/35 { background-color: rgba(27,46,36, 0.35); }
+.epifania-dark .bg-argus-950\/40 { background-color: rgba(27,46,36, 0.4); }
+.epifania-dark .bg-argus-950\/50 { background-color: rgba(27,46,36, 0.5); }
+.epifania-dark .bg-argus-950\/60 { background-color: rgba(27,46,36, 0.6); }
+.epifania-dark .bg-argus-950\/70 { background-color: rgba(27,46,36, 0.7); }
+.epifania-dark .bg-argus-950\/80 { background-color: rgba(27,46,36, 0.8); }
+.epifania-dark .bg-argus-950\/85 { background-color: rgba(27,46,36, 0.85); }
+.epifania-dark .bg-argus-950\/90 { background-color: rgba(27,46,36, 0.9); }
+.epifania-dark .bg-black\/20 { background-color: rgba(0,0,0, 0.2); }
+.epifania-dark .bg-black\/25 { background-color: rgba(0,0,0, 0.25); }
+.epifania-dark .bg-black\/30 { background-color: rgba(0,0,0, 0.3); }
+.epifania-dark .bg-black\/35 { background-color: rgba(0,0,0, 0.35); }
+.epifania-dark .bg-black\/40 { background-color: rgba(0,0,0, 0.4); }
+.epifania-dark .bg-black\/70 { background-color: rgba(0,0,0, 0.6); }
+.epifania-dark .bg-brass-100 { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .bg-brass-100\/30 { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .bg-brass-100\/35 { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .bg-brass-100\/50 { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .bg-brass-100\/70 { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .bg-brass-400 { background-color: rgb(212,168,83); }
+.epifania-dark .bg-brass-400\/10 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-brass-400\/45 { background-color: rgba(212,168,83, 0.45); }
+.epifania-dark .bg-brass-400\/90 { background-color: rgba(212,168,83, 0.9); }
+.epifania-dark .bg-brass-500 { background-color: rgb(185,135,50); }
+.epifania-dark .bg-brass-500\/10 { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .bg-brass-500\/15 { background-color: rgba(212,168,83, 0.15); }
+.epifania-dark .bg-brass-500\/20 { background-color: rgba(212,168,83, 0.2); }
+.epifania-dark .bg-emerald-100 { background-color: rgba(5,150,105, 0.14); }
+.epifania-dark .bg-emerald-400 { background-color: rgba(16,185,129, 0.2); }
+.epifania-dark .bg-emerald-400\/90 { background-color: rgba(16,185,129, 0.6); }
+.epifania-dark .bg-emerald-50 { background-color: rgba(5,150,105, 0.14); }
+.epifania-dark .bg-emerald-500\/10 { background-color: rgba(16,185,129, 0.1); }
+.epifania-dark .bg-emerald-500\/20 { background-color: rgba(16,185,129, 0.2); }
+.epifania-dark .bg-emerald-500\/90 { background-color: rgba(16,185,129, 0.6); }
+.epifania-dark .bg-emerald-950\/30 { background-color: rgba(16,185,129, 0.3); }
+.epifania-dark .bg-parchment-100 { background-color: rgb(14,20,18); }
+.epifania-dark .bg-parchment-100\/40 { background-color: rgba(10,14,12, 0.4); }
+.epifania-dark .bg-parchment-100\/50 { background-color: rgba(10,14,12, 0.5); }
+.epifania-dark .bg-parchment-100\/55 { background-color: rgba(10,14,12, 0.55); }
+.epifania-dark .bg-parchment-100\/60 { background-color: rgba(10,14,12, 0.6); }
+.epifania-dark .bg-parchment-100\/70 { background-color: rgba(10,14,12, 0.7); }
+.epifania-dark .bg-parchment-100\/80 { background-color: rgba(10,14,12, 0.8); }
+.epifania-dark .bg-parchment-100\/90 { background-color: rgba(10,14,12, 0.9); }
+.epifania-dark .bg-parchment-200 { background-color: rgb(14,20,18); }
+.epifania-dark .bg-parchment-200\/35 { background-color: rgba(20,27,24, 0.35); }
+.epifania-dark .bg-parchment-200\/55 { background-color: rgba(20,27,24, 0.55); }
+.epifania-dark .bg-parchment-200\/60 { background-color: rgba(20,27,24, 0.6); }
+.epifania-dark .bg-parchment-200\/80 { background-color: rgba(20,27,24, 0.8); }
+.epifania-dark .bg-parchment-300 { background-color: rgb(14,20,18); }
+.epifania-dark .bg-parchment-50 { background-color: rgb(14,20,18); }
+.epifania-dark .bg-parchment-50\/60 { background-color: rgba(14,20,18, 0.6); }
+.epifania-dark .bg-parchment-50\/70 { background-color: rgba(14,20,18, 0.7); }
+.epifania-dark .bg-parchment-50\/80 { background-color: rgba(14,20,18, 0.8); }
+.epifania-dark .bg-parchment-50\/95 { background-color: rgba(14,20,18, 0.95); }
+.epifania-dark .bg-rose-50 { background-color: rgba(190,18,60, 0.14); }
+.epifania-dark .bg-rose-500 { background-color: rgb(244,63,94); }
+.epifania-dark .bg-rose-500\/20 { background-color: rgba(244,63,94, 0.2); }
+.epifania-dark .bg-rose-500\/90 { background-color: rgba(244,63,94, 0.6); }
+.epifania-dark .bg-rose-600 { background-color: rgb(190,18,60); }
+.epifania-dark .bg-rose-950\/40 { background-color: rgba(244,63,94, 0.4); }
+.epifania-dark .bg-stone-100 { background-color: rgb(244,244,245); }
+.epifania-dark .bg-stone-200 { background-color: rgb(228,228,231); }
+.epifania-dark .bg-stone-300 { background-color: rgb(212,212,216); }
+.epifania-dark .bg-stone-500 { background-color: rgb(113,113,122); }
+.epifania-dark .bg-stone-900\/5 { background-color: rgba(255,255,255, 0.05); }
+.epifania-dark .bg-stone-900\/65 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-stone-950\/55 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-stone-950\/60 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white { background-color: rgb(17,24,21); }
+.epifania-dark .bg-white\/10 { background-color: rgba(255,255,255, 0.1); }
+.epifania-dark .bg-white\/15 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white\/5 { background-color: rgba(255,255,255, 0.05); }
+.epifania-dark .bg-white\/70 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white\/75 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white\/80 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white\/85 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .bg-white\/90 { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .border-amber-300 { border-color: rgba(245,158,11, 0.35); }
+.epifania-dark .border-amber-400 { border-color: rgba(245,158,11, 0.5); }
+.epifania-dark .border-amber-400\/40 { border-color: rgba(245,158,11, 0.4); }
+.epifania-dark .border-amber-400\/50 { border-color: rgba(245,158,11, 0.5); }
+.epifania-dark .border-amber-500\/25 { border-color: rgba(245,158,11, 0.25); }
+.epifania-dark .border-amber-500\/30 { border-color: rgba(245,158,11, 0.3); }
+.epifania-dark .border-amber-500\/40 { border-color: rgba(245,158,11, 0.4); }
+.epifania-dark .border-argus-600\/25 { border-color: rgba(212,168,83, 0.25); }
+.epifania-dark .border-argus-600\/30 { border-color: rgba(212,168,83, 0.3); }
+.epifania-dark .border-argus-600\/35 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-argus-700 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-argus-700\/20 { border-color: rgba(212,168,83, 0.2); }
+.epifania-dark .border-argus-700\/30 { border-color: rgba(212,168,83, 0.3); }
+.epifania-dark .border-argus-700\/50 { border-color: rgba(212,168,83, 0.5); }
+.epifania-dark .border-argus-700\/80 { border-color: rgba(212,168,83, 0.8); }
+.epifania-dark .border-argus-800 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-argus-800\/20 { border-color: rgba(212,168,83, 0.2); }
+.epifania-dark .border-argus-900 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-argus-900\/20 { border-color: rgba(212,168,83, 0.2); }
+.epifania-dark .border-brass-400 { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .border-brass-400\/25 { border-color: rgba(212,168,83, 0.25); }
+.epifania-dark .border-brass-400\/30 { border-color: rgba(212,168,83, 0.3); }
+.epifania-dark .border-brass-400\/35 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-brass-400\/40 { border-color: rgba(212,168,83, 0.4); }
+.epifania-dark .border-brass-400\/45 { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .border-brass-400\/50 { border-color: rgba(212,168,83, 0.5); }
+.epifania-dark .border-brass-400\/60 { border-color: rgba(212,168,83, 0.6); }
+.epifania-dark .border-brass-400\/70 { border-color: rgba(212,168,83, 0.7); }
+.epifania-dark .border-brass-500 { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .border-brass-500\/20 { border-color: rgba(212,168,83, 0.2); }
+.epifania-dark .border-brass-500\/25 { border-color: rgba(212,168,83, 0.25); }
+.epifania-dark .border-brass-500\/30 { border-color: rgba(212,168,83, 0.3); }
+.epifania-dark .border-brass-500\/35 { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .border-brass-500\/40 { border-color: rgba(212,168,83, 0.4); }
+.epifania-dark .border-brass-500\/45 { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .border-brass-500\/50 { border-color: rgba(212,168,83, 0.5); }
+.epifania-dark .border-brass-500\/60 { border-color: rgba(212,168,83, 0.6); }
+.epifania-dark .border-brass-500\/70 { border-color: rgba(212,168,83, 0.7); }
+.epifania-dark .border-emerald-200 { border-color: rgba(16,185,129, 0.35); }
+.epifania-dark .border-emerald-300 { border-color: rgba(16,185,129, 0.35); }
+.epifania-dark .border-emerald-400\/30 { border-color: rgba(16,185,129, 0.3); }
+.epifania-dark .border-emerald-500\/25 { border-color: rgba(16,185,129, 0.25); }
+.epifania-dark .border-parchment-100\/50 { border-color: rgba(255,255,255, 0.2); }
+.epifania-dark .border-parchment-200 { border-color: rgba(255,255,255, 0.09); }
+.epifania-dark .border-parchment-200\/80 { border-color: rgba(255,255,255, 0.2); }
+.epifania-dark .border-parchment-300 { border-color: rgba(255,255,255, 0.09); }
+.epifania-dark .border-parchment-300\/80 { border-color: rgba(255,255,255, 0.2); }
+.epifania-dark .border-parchment-400 { border-color: rgba(255,255,255, 0.09); }
+.epifania-dark .border-rose-200 { border-color: rgba(244,63,94, 0.35); }
+.epifania-dark .border-rose-300 { border-color: rgba(244,63,94, 0.35); }
+.epifania-dark .border-rose-400\/50 { border-color: rgba(244,63,94, 0.5); }
+.epifania-dark .border-rose-500\/30 { border-color: rgba(244,63,94, 0.3); }
+.epifania-dark .border-stone-300 { border-color: rgba(255,255,255, 0.09); }
+.epifania-dark .border-white { border-color: rgba(255,255,255, 0.14); }
+.epifania-dark .border-white\/10 { border-color: rgba(255,255,255, 0.1); }
+.epifania-dark .border-white\/15 { border-color: rgba(255,255,255, 0.15); }
+.epifania-dark .focus\:bg-white:focus { background-color: rgb(17,24,21); }
+.epifania-dark .focus\:border-amber-400:focus { border-color: rgba(245,158,11, 0.5); }
+.epifania-dark .focus\:border-argus-700:focus { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .focus\:border-brass-400\/70:focus { border-color: rgba(212,168,83, 0.7); }
+.epifania-dark .focus\:ring-argus-600\/15:focus { --tw-ring-color: rgba(212,168,83, 0.15); }
+.epifania-dark .focus\:ring-argus-700:focus { --tw-ring-color: rgba(212,168,83, 0.25); }
+.epifania-dark .focus\:ring-brass-400\/15:focus { --tw-ring-color: rgba(212,168,83, 0.15); }
+.epifania-dark .focus\:ring-brass-400\/40:focus { --tw-ring-color: rgba(212,168,83, 0.4); }
+.epifania-dark .from-argus-800 { --tw-gradient-from: rgb(27,46,36) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+.epifania-dark .from-argus-900 { --tw-gradient-from: rgb(27,46,36) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+.epifania-dark .from-white { --tw-gradient-from: rgb(255,255,255) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+.epifania-dark .hover\:bg-amber-100:hover { background-color: rgba(217,119,6, 0.14); }
+.epifania-dark .hover\:bg-argus-100:hover { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .hover\:bg-argus-600\/20:hover { background-color: rgba(27,46,36, 0.2); }
+.epifania-dark .hover\:bg-argus-700:hover { background-color: rgb(16,37,28); }
+.epifania-dark .hover\:bg-argus-800:hover { background-color: rgb(16,37,28); }
+.epifania-dark .hover\:bg-argus-900:hover { background-color: rgb(16,37,28); }
+.epifania-dark .hover\:bg-brass-100:hover { background-color: rgba(212,168,83, 0.14); }
+.epifania-dark .hover\:bg-brass-400:hover { background-color: rgb(212,168,83); }
+.epifania-dark .hover\:bg-brass-400\/25:hover { background-color: rgba(212,168,83, 0.25); }
+.epifania-dark .hover\:bg-brass-500\/10:hover { background-color: rgba(212,168,83, 0.1); }
+.epifania-dark .hover\:bg-brass-500\/15:hover { background-color: rgba(212,168,83, 0.15); }
+.epifania-dark .hover\:bg-brass-500\/25:hover { background-color: rgba(212,168,83, 0.25); }
+.epifania-dark .hover\:bg-emerald-100:hover { background-color: rgba(5,150,105, 0.14); }
+.epifania-dark .hover\:bg-parchment-100:hover { background-color: rgb(14,20,18); }
+.epifania-dark .hover\:bg-parchment-100\/70:hover { background-color: rgba(10,14,12, 0.7); }
+.epifania-dark .hover\:bg-parchment-100\/80:hover { background-color: rgba(10,14,12, 0.8); }
+.epifania-dark .hover\:bg-parchment-200:hover { background-color: rgb(14,20,18); }
+.epifania-dark .hover\:bg-parchment-200\/70:hover { background-color: rgba(20,27,24, 0.7); }
+.epifania-dark .hover\:bg-parchment-200\/80:hover { background-color: rgba(20,27,24, 0.8); }
+.epifania-dark .hover\:bg-parchment-50:hover { background-color: rgb(14,20,18); }
+.epifania-dark .hover\:bg-rose-50:hover { background-color: rgba(190,18,60, 0.14); }
+.epifania-dark .hover\:bg-rose-500:hover { background-color: rgb(244,63,94); }
+.epifania-dark .hover\:bg-rose-500\/15:hover { background-color: rgba(244,63,94, 0.15); }
+.epifania-dark .hover\:bg-rose-500\/35:hover { background-color: rgba(244,63,94, 0.35); }
+.epifania-dark .hover\:bg-rose-700:hover { background-color: rgb(190,18,60); }
+.epifania-dark .hover\:bg-white:hover { background-color: rgb(17,24,21); }
+.epifania-dark .hover\:bg-white\/10:hover { background-color: rgba(255,255,255, 0.1); }
+.epifania-dark .hover\:bg-white\/15:hover { background-color: rgba(255,255,255, 0.12); }
+.epifania-dark .hover\:border-argus-600\/45:hover { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .hover\:border-argus-700:hover { border-color: rgba(212,168,83, 0.35); }
+.epifania-dark .hover\:border-argus-700\/60:hover { border-color: rgba(212,168,83, 0.6); }
+.epifania-dark .hover\:border-brass-400:hover { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .hover\:border-brass-400\/40:hover { border-color: rgba(212,168,83, 0.4); }
+.epifania-dark .hover\:border-brass-400\/45:hover { border-color: rgba(212,168,83, 0.45); }
+.epifania-dark .hover\:border-brass-400\/50:hover { border-color: rgba(212,168,83, 0.5); }
+.epifania-dark .hover\:border-brass-400\/60:hover { border-color: rgba(212,168,83, 0.6); }
+.epifania-dark .hover\:border-brass-400\/70:hover { border-color: rgba(212,168,83, 0.7); }
+.epifania-dark .hover\:border-brass-500\/30:hover { border-color: rgba(212,168,83, 0.3); }
+.epifania-dark .hover\:border-brass-500\/70:hover { border-color: rgba(212,168,83, 0.7); }
+.epifania-dark .hover\:border-parchment-400:hover { border-color: rgba(255,255,255, 0.09); }
+.epifania-dark .hover\:text-argus-900:hover { color: rgb(212,168,83); }
+.epifania-dark .hover\:text-brass-200:hover { color: rgb(240,214,160); }
+.epifania-dark .hover\:text-brass-300:hover { color: rgb(232,198,122); }
+.epifania-dark .hover\:text-brass-400:hover { color: rgb(212,168,83); }
+.epifania-dark .hover\:text-rose-300:hover { color: rgb(253,164,175); }
+.epifania-dark .hover\:text-rose-600:hover { color: rgb(253,164,175); }
+.epifania-dark .hover\:text-stone-700:hover { color: rgb(212,212,216); }
+.epifania-dark .hover\:text-stone-800:hover { color: rgb(228,228,231); }
+.epifania-dark .hover\:text-stone-900:hover { color: rgb(244,244,245); }
+.epifania-dark .hover\:text-white:hover { color: rgb(255,255,255); }
+.epifania-dark .placeholder\:text-stone-400::placeholder { color: rgb(141,141,152); }
+.epifania-dark .placeholder\:text-stone-400\/80::placeholder { color: rgba(141,141,152, 0.8); }
+.epifania-dark .ring-amber-400 { --tw-ring-color: rgba(245,158,11, 0.4); }
+.epifania-dark .ring-amber-400\/40 { --tw-ring-color: rgba(245,158,11, 0.4); }
+.epifania-dark .ring-argus-700\/20 { --tw-ring-color: rgba(212,168,83, 0.2); }
+.epifania-dark .ring-brass-400 { --tw-ring-color: rgba(212,168,83, 0.4); }
+.epifania-dark .ring-brass-400\/30 { --tw-ring-color: rgba(212,168,83, 0.3); }
+.epifania-dark .ring-brass-400\/40 { --tw-ring-color: rgba(212,168,83, 0.4); }
+.epifania-dark .ring-brass-400\/50 { --tw-ring-color: rgba(212,168,83, 0.5); }
+.epifania-dark .ring-brass-500\/40 { --tw-ring-color: rgba(212,168,83, 0.4); }
+.epifania-dark .ring-emerald-500\/40 { --tw-ring-color: rgba(16,185,129, 0.4); }
+.epifania-dark .ring-parchment-300 { --tw-ring-color: rgba(255,255,255, 0.14); }
+.epifania-dark .text-amber-100 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-200 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-200\/80 { color: rgba(252,211,77, 0.8); }
+.epifania-dark .text-amber-200\/90 { color: rgba(252,211,77, 0.9); }
+.epifania-dark .text-amber-300 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-400 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-600 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-700 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-800 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-900 { color: rgb(252,211,77); }
+.epifania-dark .text-amber-950 { color: rgb(252,211,77); }
+.epifania-dark .text-argus-700 { color: rgb(212,168,83); }
+.epifania-dark .text-argus-800 { color: rgb(212,168,83); }
+.epifania-dark .text-argus-900 { color: rgb(212,168,83); }
+.epifania-dark .text-argus-950 { color: rgb(212,168,83); }
+.epifania-dark .text-brass-200 { color: rgb(240,214,160); }
+.epifania-dark .text-brass-300 { color: rgb(232,198,122); }
+.epifania-dark .text-brass-400 { color: rgb(212,168,83); }
+.epifania-dark .text-brass-400\/60 { color: rgba(212,168,83, 0.6); }
+.epifania-dark .text-brass-400\/80 { color: rgba(212,168,83, 0.8); }
+.epifania-dark .text-brass-400\/85 { color: rgba(212,168,83, 0.85); }
+.epifania-dark .text-brass-400\/90 { color: rgba(212,168,83, 0.9); }
+.epifania-dark .text-brass-500 { color: rgb(212,168,83); }
+.epifania-dark .text-brass-600 { color: rgb(212,168,83); }
+.epifania-dark .text-brass-700 { color: rgb(227,190,120); }
+.epifania-dark .text-emerald-200 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-200\/90 { color: rgba(110,231,183, 0.9); }
+.epifania-dark .text-emerald-300 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-400 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-400\/80 { color: rgba(110,231,183, 0.8); }
+.epifania-dark .text-emerald-600 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-700 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-800 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-900 { color: rgb(110,231,183); }
+.epifania-dark .text-emerald-950 { color: rgb(110,231,183); }
+.epifania-dark .text-parchment-100 { color: rgb(244,244,245); }
+.epifania-dark .text-parchment-100\/80 { color: rgba(244,244,245, 0.8); }
+.epifania-dark .text-parchment-100\/90 { color: rgba(244,244,245, 0.9); }
+.epifania-dark .text-parchment-200 { color: rgb(244,244,245); }
+.epifania-dark .text-parchment-200\/45 { color: rgba(244,244,245, 0.45); }
+.epifania-dark .text-parchment-200\/50 { color: rgba(244,244,245, 0.5); }
+.epifania-dark .text-parchment-200\/55 { color: rgba(244,244,245, 0.55); }
+.epifania-dark .text-parchment-200\/80 { color: rgba(244,244,245, 0.8); }
+.epifania-dark .text-parchment-200\/85 { color: rgba(244,244,245, 0.85); }
+.epifania-dark .text-parchment-300 { color: rgb(244,244,245); }
+.epifania-dark .text-parchment-300\/80 { color: rgba(244,244,245, 0.8); }
+.epifania-dark .text-parchment-50 { color: rgb(244,244,245); }
+.epifania-dark .text-rose-200 { color: rgb(253,164,175); }
+.epifania-dark .text-rose-300 { color: rgb(253,164,175); }
+.epifania-dark .text-rose-400 { color: rgb(253,164,175); }
+.epifania-dark .text-rose-600 { color: rgb(253,164,175); }
+.epifania-dark .text-rose-700 { color: rgb(253,164,175); }
+.epifania-dark .text-rose-800 { color: rgb(253,164,175); }
+.epifania-dark .text-sky-400 { color: rgb(125,211,252); }
+.epifania-dark .text-sky-700 { color: rgb(125,211,252); }
+.epifania-dark .text-stone-300 { color: rgb(212,212,216); }
+.epifania-dark .text-stone-400 { color: rgb(141,141,152); }
+.epifania-dark .text-stone-500 { color: rgb(161,161,170); }
+.epifania-dark .text-stone-600 { color: rgb(180,180,189); }
+.epifania-dark .text-stone-700 { color: rgb(212,212,216); }
+.epifania-dark .text-stone-800 { color: rgb(228,228,231); }
+.epifania-dark .text-stone-900 { color: rgb(244,244,245); }
+.epifania-dark .text-white { color: rgb(255,255,255); }
+.epifania-dark .text-white\/25 { color: rgba(255,255,255, 0.25); }
+.epifania-dark .text-white\/80 { color: rgba(255,255,255, 0.8); }
+.epifania-dark .to-argus-950 { --tw-gradient-to: rgb(27,46,36) var(--tw-gradient-to-position); }
+.epifania-dark .to-black\/20 { --tw-gradient-to: rgb(0,0,0) var(--tw-gradient-to-position); }
+.epifania-dark .to-brass-100\/25 { --tw-gradient-to: rgb(212,168,83) var(--tw-gradient-to-position); }
+.epifania-dark .to-brass-400\/50 { --tw-gradient-to: rgb(212,168,83) var(--tw-gradient-to-position); }
+.epifania-dark .group:hover .group-hover\:text-argus-900,
+.epifania-dark .group:hover .group-hover\:text-argus-800,
+.epifania-dark .group:hover .group-hover\:text-stone-900 { color: #ffffff; }
+.epifania-dark .hover\:bg-parchment-100:hover,
+.epifania-dark .hover\:bg-parchment-200:hover,
+.epifania-dark .hover\:bg-parchment-200\/70:hover,
+.epifania-dark .hover\:bg-parchment-200\/80:hover,
+.epifania-dark .hover\:bg-parchment-50:hover,
+.epifania-dark .hover\:bg-white:hover,
+.epifania-dark .hover\:bg-white\/70:hover,
+.epifania-dark .hover\:bg-white\/80:hover { background-color: rgba(255, 255, 255, 0.07) !important; }
+.epifania-dark .hover\:text-stone-900:hover,
+.epifania-dark .hover\:text-stone-800:hover,
+.epifania-dark .hover\:text-stone-700:hover { color: #ffffff !important; }
+.epifania-dark .hover\:border-argus-700:hover,
+.epifania-dark .hover\:border-argus-600:hover,
+.epifania-dark .hover\:border-brass-500:hover,
+.epifania-dark .hover\:border-parchment-400:hover { border-color: rgba(212, 168, 83, 0.5) !important; }
+.epifania-dark .hover\:bg-rose-50:hover { background-color: rgba(244, 63, 94, 0.2) !important; }
+.epifania-dark .hover\:bg-amber-100:hover { background-color: rgba(245, 158, 11, 0.2) !important; }
+.epifania-dark .hover\:bg-emerald-50:hover { background-color: rgba(16, 185, 129, 0.2) !important; }

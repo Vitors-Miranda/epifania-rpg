@@ -2,17 +2,21 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  Check,
   ChevronDown,
   Dices,
   Flame,
   Heart,
   IdCard,
   Minus,
+  Package,
   Plus,
+  RotateCcw,
   Shield,
   ShieldAlert,
   Sparkles,
   Swords,
+  Trash2,
 } from 'lucide-react';
 import {
   ATTRIBUTE_DEFINITIONS,
@@ -52,9 +56,15 @@ interface PlayerFloatingDockProps {
   onDomHazardSanityLoss: () => void;
   onUsePride: () => void;
   onInvokeDomWithStress: (talent: AcquiredTalent, stressCost: number) => void;
+  /** Inventário em cena: alterna equipado/guardado. */
+  onToggleEquipped: (itemId: string) => void;
+  /** Remove uma unidade do item do inventário. */
+  onRemoveItem: (itemId: string) => void;
+  /** Usa uma unidade do item (consumo rápido). */
+  onAdjustQuantity: (item: EquipmentItem, delta: number) => void;
 }
 
-type DockTab = 'ficha' | 'rolagem' | 'anotacoes';
+type DockTab = 'ficha' | 'rolagem' | 'inventario' | 'anotacoes';
 
 export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   sheet,
@@ -70,6 +80,9 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   onDomHazardSanityLoss,
   onUsePride,
   onInvokeDomWithStress,
+  onToggleEquipped,
+  onRemoveItem,
+  onAdjustQuantity,
 }) => {
   const [activeTab, setActiveTab] = useState<DockTab | null>('ficha');
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
@@ -106,6 +119,19 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
       })
       .filter(
         (pair): pair is { item: EquipmentItem; quantity: number } =>
+          pair !== null
+      );
+  }, [allEquipment, sheet.inventory]);
+
+  const inventoryRows = React.useMemo(() => {
+    const byId = new Map(allEquipment.map((i) => [i.id, i]));
+    return (sheet.inventory ?? [])
+      .map((entry) => {
+        const item = byId.get(entry.itemId);
+        return item ? { entry, item } : null;
+      })
+      .filter(
+        (pair): pair is { entry: (typeof sheet.inventory)[number]; item: EquipmentItem } =>
           pair !== null
       );
   }, [allEquipment, sheet.inventory]);
@@ -193,13 +219,13 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
 
   return (
     <div
-      className="pointer-events-none absolute bottom-4 right-4 z-30 flex flex-col items-end gap-2 select-text"
+      className="epifania-dark pointer-events-none absolute bottom-4 right-4 z-30 flex flex-col items-end gap-2 select-text"
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* Painel / Drawer Flutuante */}
       {activeTab !== null && (
         <div
-          className={`pointer-events-auto flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#E5C16C]/70 bg-parchment-50 text-stone-900 shadow-2xl ${
+          className={`epi-drawer-in pointer-events-auto flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-brass-400/40 bg-parchment-50 text-stone-900 shadow-2xl ${
             activeTab === 'anotacoes' && notebookExpanded
               ? 'max-h-[88vh] w-[520px]'
               : 'max-h-[72vh] w-[360px]'
@@ -483,6 +509,113 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
               </div>
             )}
 
+            {activeTab === 'inventario' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                    Inventário do Agente
+                  </p>
+                  <span className="rounded-full border border-parchment-300 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-stone-600">
+                    {inventoryRows.reduce((sum, r) => sum + r.entry.quantity, 0)} itens
+                  </span>
+                </div>
+
+                {inventoryRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-parchment-300 bg-white/70 p-4 text-center">
+                    <Package className="mx-auto mb-1.5 h-6 w-6 text-stone-400" />
+                    <p className="text-xs font-semibold text-stone-700">
+                      Inventário vazio
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-stone-500">
+                      Itens enviados pelo Mestre entram aqui quando você aceita
+                      a pendência. Na mesa completa, use a aba Equipamento para
+                      comprar mais itens.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {inventoryRows.map(({ entry, item }) => {
+                      const isEquipped = Boolean(entry.equipped);
+                      return (
+                        <div
+                          key={entry.itemId}
+                          className={`rounded-xl border bg-white p-2.5 ${
+                            isEquipped
+                              ? 'border-brass-400 ring-1 ring-brass-400/30'
+                              : 'border-parchment-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-stone-900">
+                                {item.name}
+                              </p>
+                              <p className="truncate font-mono text-[9px] uppercase tracking-wider text-stone-500">
+                                {item.category} • Qtd. {entry.quantity}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                                isEquipped
+                                  ? 'bg-brass-500 text-argus-950'
+                                  : 'bg-parchment-200 text-stone-600'
+                              }`}
+                            >
+                              {isEquipped ? 'Em cena' : 'Guardado'}
+                            </span>
+                          </div>
+
+                          {(item.summary || item.description) && (
+                            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-stone-600">
+                              {item.summary || item.description}
+                            </p>
+                          )}
+
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onToggleEquipped(entry.itemId)}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
+                                isEquipped
+                                  ? 'border border-parchment-300 bg-parchment-50 text-stone-700 hover:bg-parchment-200'
+                                  : 'bg-argus-900 text-parchment-50 hover:bg-argus-800'
+                              }`}
+                            >
+                              {isEquipped ? (
+                                <>
+                                  <RotateCcw className="h-3 w-3" /> Guardar
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="h-3 w-3" /> Equipar
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              title="Usar uma unidade"
+                              onClick={() => onAdjustQuantity(item, -1)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-parchment-300 bg-parchment-50 px-2 py-1 text-[10px] font-semibold text-stone-700 transition hover:bg-parchment-200"
+                            >
+                              <Package className="h-3 w-3" /> Usar
+                            </button>
+                            <button
+                              type="button"
+                              title="Remover do inventário"
+                              onClick={() => onRemoveItem(entry.itemId)}
+                              className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[10px] font-semibold text-rose-700 transition hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3 w-3" /> Remover
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'rolagem' && (
               <DiceRollerPanel
                 rollRequest={rollRequest}
@@ -513,11 +646,12 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
       )}
 
       {/* Dock / Barra de Botões Flutuantes */}
-      <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-[#E5C16C]/70 bg-parchment-50/95 p-1.5 shadow-2xl backdrop-blur-md">
+      <div className="epi-popover pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-brass-400/40 bg-parchment-50/95 p-1.5 shadow-2xl backdrop-blur-md">
         {(
           [
             { id: 'ficha', label: 'Ficha', icon: IdCard },
             { id: 'rolagem', label: 'Rolagem', icon: Dices },
+            { id: 'inventario', label: 'Inventário', icon: Package },
             { id: 'anotacoes', label: 'Anotações', icon: BookOpen },
           ] as const
         ).map((item) => {
