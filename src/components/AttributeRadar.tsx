@@ -8,6 +8,8 @@ interface AttributeRadarProps {
   derived?: DerivedMaximums;
   skills?: Record<string, number>;
   showModeSwitch?: boolean;
+  /** Versão compacta para caber em uma única viewport (wizard). */
+  compact?: boolean;
   className?: string;
 }
 
@@ -37,6 +39,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
   derived,
   skills,
   showModeSwitch = true,
+  compact = false,
   className = '',
 }) => {
   const [mode, setMode] = useState<RadarMode>('attributes');
@@ -261,7 +264,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
   return (
     <div className={`flex flex-col items-center justify-center ${className}`}>
       {showModeSwitch && skills && (
-        <div className="mb-2 inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b120f] p-0.5 text-[10px]">
+        <div className={`${compact ? 'mb-1' : 'mb-2'} inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b120f] p-0.5 text-[10px]`}>
           <button
             type="button"
             onClick={() => setMode('attributes')}
@@ -296,7 +299,19 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
       <div className="relative flex items-center justify-center">
         <svg
           viewBox={`0 0 ${size} ${size}`}
-          className="h-56 w-56 select-none overflow-visible sm:h-64 sm:w-64"
+          className={
+            compact
+              ? 'select-none overflow-visible'
+              : 'h-56 w-56 select-none overflow-visible sm:h-64 sm:w-64'
+          }
+          style={
+            compact
+              ? {
+                  width: 'clamp(170px, 26vh, 240px)',
+                  height: 'clamp(170px, 26vh, 240px)',
+                }
+              : undefined
+          }
           role="img"
           aria-label={`Diagrama octogonal de ${mode === 'attributes' ? 'atributos e derivados' : 'perfil de perícias'}`}
         >
@@ -435,7 +450,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
       </div>
 
       {/* Legenda + Tooltip ao passar o mouse */}
-      <div className="mt-1.5 flex min-h-[24px] flex-wrap items-center justify-center gap-3 text-center font-mono text-[10px]">
+      <div className={`${compact ? 'mt-0.5 min-h-[18px]' : 'mt-1.5 min-h-[24px]'} flex flex-wrap items-center justify-center gap-3 text-center font-mono text-[10px]`}>
         {hoveredAxis ? (
           <span className="rounded-full border border-[#d99b38]/40 bg-[#d99b38]/10 px-2.5 py-0.5 text-[#f3d18a]">
             {hoveredAxis.label}: <strong>{hoveredAxis.rawDisplay}</strong> — {hoveredAxis.detail}

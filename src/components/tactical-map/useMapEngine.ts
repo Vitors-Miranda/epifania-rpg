@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useHudSound } from '../../sound/SoundProvider';
 import type {
   DrawConfig,
   FogBrushMode,
@@ -119,8 +120,16 @@ export function snapCoordinateToGrid(
 }
 
 export function useMapEngine() {
+  const { play } = useHudSound();
   const [state, setState] = useState<TacticalMapState>(INITIAL_MAP_STATE);
-  const [activeTool, setActiveTool] = useState<MapTool>('select');
+  const [activeTool, setActiveToolRaw] = useState<MapTool>('select');
+  const setActiveTool = useCallback(
+    (tool: MapTool) => {
+      if (tool === 'fog') play('fogSwitch');
+      setActiveToolRaw(tool);
+    },
+    [play]
+  );
   const freehandUndoStackRef = useRef<FreehandStroke[][]>([]);
   const viewportSizeRef = useRef<{ width: number; height: number }>({
     width: 1000,
@@ -543,12 +552,16 @@ export function useMapEngine() {
     }));
   }, []);
 
-  const setFogBrushMode = useCallback((brushMode: FogBrushMode) => {
-    setState((prev) => ({
-      ...prev,
-      fog: { ...prev.fog, brushMode },
-    }));
-  }, []);
+  const setFogBrushMode = useCallback(
+    (brushMode: FogBrushMode) => {
+      setState((prev) => ({
+        ...prev,
+        fog: { ...prev.fog, brushMode },
+      }));
+      play('fogSwitch');
+    },
+    [play]
+  );
 
   const setFogBrushRadius = useCallback((brushRadius: number) => {
     setState((prev) => ({
@@ -577,7 +590,8 @@ export function useMapEngine() {
         strokes: [],
       },
     }));
-  }, []);
+    play('fogSwitch');
+  }, [play]);
 
   const revealAllFog = useCallback(() => {
     setState((prev) => ({
@@ -588,7 +602,8 @@ export function useMapEngine() {
         strokes: [],
       },
     }));
-  }, []);
+    play('fogSwitch');
+  }, [play]);
 
   const serializeMap = useCallback((): string => {
     return JSON.stringify(state, null, 2);

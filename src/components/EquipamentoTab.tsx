@@ -708,10 +708,9 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
       {subTab === 'inventario' && (
         <div>
           <p className="mb-3 rounded-xl border border-parchment-300 bg-parchment-50/80 px-3.5 py-2 text-[11px] text-stone-600">
-            Esta sub-aba é o resumo de compras e carga da loja. Para marcar itens{' '}
-            <strong className="text-stone-800">Em cena</strong>, usar ou remover,
-            abra a aba <strong className="text-stone-800">Inventário</strong> na
-            barra lateral.
+            Esta sub-aba é o resumo de compras e carga da loja. Use{' '}
+            <strong className="text-stone-800">Loja / Catálogo</strong> para
+            comprar ou vender itens e ajustar o saldo.
           </p>
           {inventoryItems.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-parchment-300 bg-[#F7F5EE] p-10 text-center">

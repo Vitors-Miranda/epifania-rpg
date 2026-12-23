@@ -80,8 +80,98 @@ model Campaign {
   grants      PendingGrant[]
   sessions    CampaignSession[]
   tacticalMap TacticalMapState?
+  evidenceDocuments EvidenceDocument[]
+  evidenceNodes     EvidenceNode[]
+  evidenceEdges     EvidenceEdge[]
 
   @@map("campaigns")
+}
+
+enum EvidenceDocKind {
+  IMAGE
+  PDF
+  TEXT
+}
+
+enum EvidenceNodeKind {
+  DOCUMENT
+  NOTE
+  SUSPECT
+  LOCATION
+}
+
+enum EvidenceCreatorRole {
+  MASTER
+  PLAYER
+}
+
+/// Acervo de documentos enviados pelo Mestre (imagens, PDFs e cartas em texto).
+model EvidenceDocument {
+  id           String          @id @default(uuid())
+  campaignId   String          @map("campaign_id")
+  title        String
+  description  String?
+  kind         EvidenceDocKind
+  storagePath  String?         @map("storage_path")
+  originalName String?         @map("original_name")
+  mimeType     String?         @map("mime_type")
+  sizeBytes    Int?            @map("size_bytes")
+  textContent  String?         @map("text_content")
+  isRevealed   Boolean         @default(false) @map("is_revealed")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  campaign Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  nodes    EvidenceNode[]
+
+  @@index([campaignId])
+  @@map("evidence_documents")
+}
+
+/// Cartão posicionado no Quadro de Evidências.
+model EvidenceNode {
+  id                  String              @id @default(uuid())
+  campaignId          String              @map("campaign_id")
+  documentId          String?             @map("document_id")
+  kind                EvidenceNodeKind
+  title               String
+  content             String?
+  x                   Float               @default(0)
+  y                   Float               @default(0)
+  rotation            Float               @default(0)
+  color               String              @default("parchment")
+  isLocked            Boolean             @default(false) @map("is_locked")
+  zIndex              Int                 @default(1) @map("z_index")
+  createdByRole       EvidenceCreatorRole @default(PLAYER) @map("created_by_role")
+  createdBySessionId  String?             @map("created_by_session_id")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+
+  campaign Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  document EvidenceDocument?  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  edgesFrom EvidenceEdge[]    @relation("EvidenceEdgeSource")
+  edgesTo   EvidenceEdge[]    @relation("EvidenceEdgeTarget")
+
+  @@index([campaignId])
+  @@index([documentId])
+  @@map("evidence_nodes")
+}
+
+/// Fio vermelho entre dois cartões do Quadro de Evidências.
+model EvidenceEdge {
+  id           String   @id @default(uuid())
+  campaignId   String   @map("campaign_id")
+  sourceNodeId String   @map("source_node_id")
+  targetNodeId String   @map("target_node_id")
+  label        String?
+  color        String   @default("#b83232")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  campaign   Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  sourceNode EvidenceNode @relation("EvidenceEdgeSource", fields: [sourceNodeId], references: [id], onDelete: Cascade)
+  targetNode EvidenceNode @relation("EvidenceEdgeTarget", fields: [targetNodeId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@map("evidence_edges")
 }
 
 /// Instância própria de um personagem dentro de uma campanha (cópia por
@@ -290,6 +380,52 @@ model CatalogAbility {
   characterAbilities CharacterAbility[]
 
   @@map("catalog_abilities")
+}
+
+enum MusicCategory {
+  THEME
+  INVESTIGATION
+  TENSION
+  COMBAT
+  OTHER
+}
+
+enum ActiveMusicMode {
+  DEFAULT
+  TRACK
+  NONE
+}
+
+/// Músicas enviadas pelo Mestre para tocar na mesa inteira.
+model MusicTrack {
+  id           String        @id @default(uuid())
+  title        String
+  category     MusicCategory @default(THEME)
+  durationSec  Int?          @map("duration_sec")
+  storagePath  String        @map("storage_path")
+  originalName String?       @map("original_name")
+  mimeType     String        @map("mime_type")
+  sizeBytes    Int           @map("size_bytes")
+  sortOrder    Int           @default(0) @map("sort_order")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  activeInStates SystemAudioState[] @relation("ActiveMusicTrack")
+
+  @@map("music_tracks")
+}
+
+/// Estado global de áudio da mesa (registro singleton id = "global").
+model SystemAudioState {
+  id            String          @id @default("global")
+  activeMode    ActiveMusicMode @default(DEFAULT) @map("active_mode")
+  activeTrackId String?         @map("active_track_id")
+  tableVolume   Float           @default(0.8) @map("table_volume")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  activeTrack MusicTrack? @relation("ActiveMusicTrack", fields: [activeTrackId], references: [id], onDelete: SetNull)
+
+  @@map("system_audio_state")
 }
 
 model CharacterAbility {

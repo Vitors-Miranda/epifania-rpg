@@ -406,6 +406,40 @@ html.epi-cursor-hidden [contenteditable='true'] {
   transform: translate(-50%, -50%) scale(0.86);
 }
 
+/* Quadro de Evidências: mesa de cortiça escura com marcas sutis */
+.epi-evidence-board {
+  background-color: #1b1611;
+  background-image: radial-gradient(circle at 18% 12%, rgba(122, 84, 42, 0.28), transparent 46%),
+    radial-gradient(circle at 82% 88%, rgba(20, 48, 36, 0.42), transparent 50%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0px, rgba(255, 255, 255, 0.018) 1px, transparent 1px, transparent 4px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0px, rgba(0, 0, 0, 0.12) 1px, transparent 1px, transparent 4px);
+}
+.epi-evidence-board .react-flow__pane {
+  cursor: grab;
+}
+.epi-evidence-board .react-flow__handle {
+  width: 10px;
+  height: 10px;
+}
+.epi-evidence-board .react-flow__edge.selected path {
+  filter: drop-shadow(0 0 4px rgba(217, 155, 56, 0.8));
+}
+.epi-evidence-board .epi-evidence-controls {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
+}
+.epi-evidence-board .epi-evidence-controls .react-flow__controls-button {
+  background: rgba(13, 20, 17, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e5c16c;
+  fill: #e5c16c;
+}
+.epi-evidence-board .epi-evidence-controls .react-flow__controls-button:hover {
+  background: rgba(217, 155, 56, 0.2);
+}
+
 /* Scrollbar sépia discreta das páginas do livro/diário */
 .epifania-book-scroll {
   scrollbar-width: thin;

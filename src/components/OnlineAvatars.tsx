@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   fetchCampaignPresence,
   sendCampaignPresence,
   type CampaignPresenceEntry,
 } from '../services/api';
 import { getInitials } from '../utils/yzeCalculations';
+import { useHudSound } from '../sound/SoundProvider';
 
 interface OnlineAvatarsProps {
   campaignId: string;
@@ -23,14 +24,33 @@ export const OnlineAvatars: React.FC<OnlineAvatarsProps> = ({
   className = '',
 }) => {
   const [entries, setEntries] = useState<CampaignPresenceEntry[]>([]);
+  const { play } = useHudSound();
+  const prevOnlineRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     if (!campaignId) return;
     let cancelled = false;
+    prevOnlineRef.current = null;
     const load = async () => {
       try {
         const list = await fetchCampaignPresence(campaignId);
-        if (!cancelled) setEntries(list);
+        if (cancelled) return;
+        setEntries(list);
+        // playerJoin: outro jogador entrou (ignora mount e a própria entrada).
+        const onlineOthers = new Set(
+          list
+            .filter((entry) => entry.online && !entry.isMe)
+            .map((entry) => entry.memberId)
+        );
+        const prev = prevOnlineRef.current;
+        if (prev) {
+          let joined = false;
+          onlineOthers.forEach((id) => {
+            if (!prev.has(id)) joined = true;
+          });
+          if (joined) play('playerJoin');
+        }
+        prevOnlineRef.current = onlineOthers;
       } catch {
         // silencioso
       }
@@ -47,7 +67,7 @@ export const OnlineAvatars: React.FC<OnlineAvatarsProps> = ({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [campaignId, intervalMs]);
+  }, [campaignId, intervalMs, play]);
 
   if (entries.length === 0) return null;
   const onlineCount = entries.filter((e) => e.online).length;

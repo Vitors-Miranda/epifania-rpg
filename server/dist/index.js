@@ -1,8 +1,11 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
-import { CampaignRole, PrismaClient } from '@prisma/client';
+import multer from 'multer';
+import { ActiveMusicMode, CampaignRole, EvidenceCreatorRole, EvidenceDocKind, EvidenceNodeKind, MusicCategory, PrismaClient, } from '@prisma/client';
 const prisma = new PrismaClient();
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -791,10 +794,15 @@ function validateSheetRules(payload) {
     }
     return null;
 }
-app.post('/api/characters', requireMaster, async (req, res) => {
+app.post('/api/characters', async (req, res) => {
     try {
         const payload = req.body;
         const sessionId = getSessionId(req);
+        const adminCreate = isAdminRequest(req);
+        if (!adminCreate && !sessionId) {
+            res.status(401).json({ error: 'Sessão não identificada.' });
+            return;
+        }
         const validationError = validateSheetRules(payload);
         if (validationError) {
             res.status(400).json({ error: validationError });
@@ -1037,6 +1045,22 @@ app.delete('/api/characters/:id', async (req, res) => {
         const id = req.params.id;
         const sessionId = getSessionId(req);
         const campaignId = getCampaignIdHeader(req);
+        if (!isAdminRequest(req)) {
+            const targetChar = await prisma.character.findUnique({
+                where: { id },
+                select: { ownerSessionId: true },
+            });
+            if (!targetChar) {
+                res.status(404).json({ error: 'Investigador não encontrado.' });
+                return;
+            }
+            if (targetChar.ownerSessionId !== sessionId) {
+                res.status(403).json({
+                    error: 'Jogadores só podem excluir seus próprios personagens.',
+                });
+                return;
+            }
+        }
         if (!isAdminRequest(req) && campaignId && sessionId) {
             const member = await prisma.campaignMember.findUnique({
                 where: { campaignId_sessionId: { campaignId, sessionId } },
@@ -1817,11 +1841,8 @@ app.post('/api/campaigns/:id/characters', async (req, res) => {
             return;
         }
         const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
-        const wantNpc = Boolean(req.body?.isNpc);
-        if (wantNpc && !isMaster) {
-            res.status(403).json({ error: 'Apenas o Mestre pode criar NPCs.' });
-            return;
-        }
+        // Jogadores comuns não podem criar NPCs; forçamos isNpc: false no registro e no snapshot
+        const wantNpc = isMaster ? Boolean(req.body?.isNpc) : false;
         let snapshot;
         let sourceCharacterId = null;
         const sourceId = typeof req.body?.sourceCharacterId === 'string' &&
@@ -1847,6 +1868,7 @@ app.post('/api/campaigns/:id/characters', async (req, res) => {
             res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
             return;
         }
+        snapshot.isNpc = wantNpc;
         const caches = extractIdentityCaches(snapshot);
         const created = await prisma.campaignCharacter.create({
             data: {
@@ -1897,10 +1919,15 @@ app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
             res.status(400).json({ error: 'Snapshot do personagem é obrigatório.' });
             return;
         }
+        const nextIsNpc = isMaster
+            ? Boolean(req.body?.isNpc ?? snapshot.isNpc ?? row.isNpc)
+            : row.isNpc;
+        snapshot.isNpc = nextIsNpc;
         const caches = extractIdentityCaches(snapshot);
         const updated = await prisma.campaignCharacter.update({
             where: { id: row.id },
             data: {
+                isNpc: nextIsNpc,
                 ...caches,
                 snapshotJson: snapshot,
             },
@@ -2950,6 +2977,1155 @@ app.put('/api/campaigns/:id/notes/me', async (req, res) => {
     catch (error) {
         console.error('Erro ao salvar anotações:', error);
         res.status(500).json({ error: 'Falha ao salvar anotações do jogador.' });
+    }
+});
+// ============================================================================
+// QUADRO DE EVIDÊNCIAS + ACERVO DE DOCUMENTOS (Mestre/Jogadores)
+// ============================================================================
+const DEFAULT_UPLOADS_ROOT = path.basename(process.cwd()) === 'server'
+    ? path.resolve(process.cwd(), '..', 'uploads')
+    : path.resolve(process.cwd(), 'uploads');
+const UPLOADS_ROOT = process.env.UPLOADS_DIR
+    ? path.resolve(process.env.UPLOADS_DIR)
+    : DEFAULT_UPLOADS_ROOT;
+const EVIDENCE_DIR = path.join(UPLOADS_ROOT, 'evidence');
+fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
+const EVIDENCE_MAX_BYTES = 15 * 1024 * 1024;
+const EVIDENCE_MIME_EXT = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/webp': '.webp',
+    'application/pdf': '.pdf',
+};
+const EVIDENCE_COLORS = new Set(['parchment', 'amber', 'sage', 'crimson']);
+const evidenceUpload = multer({
+    storage: multer.diskStorage({
+        destination: (_req, _file, cb) => cb(null, EVIDENCE_DIR),
+        filename: (_req, file, cb) => {
+            const ext = EVIDENCE_MIME_EXT[file.mimetype] || '';
+            cb(null, `${crypto.randomUUID()}${ext}`);
+        },
+    }),
+    limits: { fileSize: EVIDENCE_MAX_BYTES, files: 1 },
+    fileFilter: (_req, file, cb) => {
+        if (!EVIDENCE_MIME_EXT[file.mimetype]) {
+            cb(new Error('Tipo de arquivo não permitido. Use PNG, JPG, WebP ou PDF.'));
+            return;
+        }
+        cb(null, true);
+    },
+});
+function evidenceSingleUpload(req, res, next) {
+    evidenceUpload.single('file')(req, res, (err) => {
+        if (err) {
+            const isSize = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+            res.status(isSize ? 413 : 400).json({
+                error: isSize
+                    ? 'Arquivo excede o limite de 15MB.'
+                    : err instanceof Error
+                        ? err.message
+                        : 'Falha no upload do arquivo.',
+            });
+            return;
+        }
+        next();
+    });
+}
+function formatEvidenceDocument(campaignId, doc) {
+    return {
+        id: doc.id,
+        campaignId,
+        title: doc.title,
+        description: doc.description,
+        kind: doc.kind,
+        originalName: doc.originalName,
+        mimeType: doc.mimeType,
+        sizeBytes: doc.sizeBytes,
+        textContent: doc.textContent,
+        isRevealed: doc.isRevealed,
+        hasFile: Boolean(doc.storagePath),
+        fileUrl: doc.storagePath && doc.kind !== 'TEXT'
+            ? `/api/campaigns/${campaignId}/evidence/files/${doc.id}`
+            : null,
+        createdAt: doc.createdAt.toISOString(),
+        updatedAt: doc.updatedAt.toISOString(),
+    };
+}
+function formatEvidenceNode(node) {
+    return {
+        id: node.id,
+        campaignId: node.campaignId,
+        documentId: node.documentId,
+        kind: node.kind,
+        title: node.title,
+        content: node.content,
+        x: node.x,
+        y: node.y,
+        rotation: node.rotation,
+        color: node.color,
+        isLocked: node.isLocked,
+        zIndex: node.zIndex,
+        createdByRole: node.createdByRole,
+        createdBySessionId: node.createdBySessionId,
+        updatedAt: node.updatedAt.toISOString(),
+    };
+}
+function formatEvidenceEdge(edge) {
+    return {
+        id: edge.id,
+        campaignId: edge.campaignId,
+        sourceNodeId: edge.sourceNodeId,
+        targetNodeId: edge.targetNodeId,
+        label: edge.label,
+        color: edge.color,
+        createdAt: edge.createdAt.toISOString(),
+    };
+}
+function isEvidenceMaster(access) {
+    return access.gmOk || access.member?.role === CampaignRole.MASTER;
+}
+function clampRotation(value, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n))
+        return fallback;
+    return Math.max(-4, Math.min(4, n));
+}
+function safeEvidenceColor(value, fallback) {
+    return typeof value === 'string' && EVIDENCE_COLORS.has(value)
+        ? value
+        : fallback;
+}
+function safeEdgeColor(value, fallback = '#b83232') {
+    if (typeof value !== 'string')
+        return fallback;
+    const v = value.trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : fallback;
+}
+// Lista o quadro (documentos visíveis, cartões e fios).
+app.get('/api/campaigns/:id/evidence/board', async (req, res) => {
+    try {
+        const rawId = String(req.params.id);
+        const access = await resolveCampaignAccess(rawId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const documents = await prisma.evidenceDocument.findMany({
+            where: { campaignId: rawId },
+            orderBy: { createdAt: 'asc' },
+        });
+        const visibleDocs = master
+            ? documents
+            : documents.filter((d) => d.isRevealed);
+        const visibleDocIds = new Set(visibleDocs.map((d) => d.id));
+        const allNodes = await prisma.evidenceNode.findMany({
+            where: { campaignId: rawId },
+            orderBy: [{ zIndex: 'asc' }, { updatedAt: 'asc' }],
+        });
+        const visibleNodes = master
+            ? allNodes
+            : allNodes.filter((n) => n.kind !== EvidenceNodeKind.DOCUMENT ||
+                (n.documentId !== null && visibleDocIds.has(n.documentId)));
+        const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
+        const allEdges = await prisma.evidenceEdge.findMany({
+            where: { campaignId: rawId },
+            orderBy: { createdAt: 'asc' },
+        });
+        const visibleEdges = master
+            ? allEdges
+            : allEdges.filter((e) => visibleNodeIds.has(e.sourceNodeId) &&
+                visibleNodeIds.has(e.targetNodeId));
+        res.json({
+            isMaster: master,
+            documents: visibleDocs.map((d) => formatEvidenceDocument(rawId, d)),
+            nodes: visibleNodes.map(formatEvidenceNode),
+            edges: visibleEdges.map(formatEvidenceEdge),
+        });
+    }
+    catch (error) {
+        console.error('Erro ao carregar quadro de evidências:', error);
+        res.status(500).json({ error: 'Falha ao carregar o quadro de evidências.' });
+    }
+});
+// Upload de documento (imagem/PDF) ou criação de carta em texto — só Mestre.
+app.post('/api/campaigns/:id/evidence/documents', requireMaster, evidenceSingleUpload, async (req, res) => {
+    const campaignId = String(req.params.id);
+    try {
+        const campaign = await prisma.campaign.findUnique({
+            where: { id: campaignId },
+            select: { id: true },
+        });
+        if (!campaign) {
+            if (req.file)
+                fs.unlinkSync(req.file.path);
+            res.status(404).json({ error: 'Campanha não encontrada.' });
+            return;
+        }
+        const file = req.file;
+        let kind = EvidenceDocKind.TEXT;
+        if (file) {
+            kind =
+                file.mimetype === 'application/pdf'
+                    ? EvidenceDocKind.PDF
+                    : EvidenceDocKind.IMAGE;
+        }
+        const textContent = typeof req.body?.textContent === 'string'
+            ? req.body.textContent.trim()
+            : '';
+        const title = String(req.body?.title ?? '').trim() ||
+            (file
+                ? path.parse(file.originalname || 'Documento').name
+                : 'Documento sem título');
+        const description = typeof req.body?.description === 'string' && req.body.description.trim()
+            ? req.body.description.trim()
+            : null;
+        if (kind === EvidenceDocKind.TEXT && !textContent) {
+            res
+                .status(400)
+                .json({ error: 'Escreva o texto da carta/recorte ou envie um arquivo.' });
+            return;
+        }
+        const isRevealed = req.body?.isRevealed === true || req.body?.isRevealed === 'true' || req.body?.isRevealed === '1';
+        const addToBoard = !(req.body?.addToBoard === false ||
+            req.body?.addToBoard === 'false' ||
+            req.body?.addToBoard === '0');
+        const doc = await prisma.evidenceDocument.create({
+            data: {
+                campaignId,
+                title,
+                description,
+                kind,
+                storagePath: file ? path.basename(file.path) : null,
+                originalName: file ? file.originalname : null,
+                mimeType: file ? file.mimetype : null,
+                sizeBytes: file ? file.size : null,
+                textContent: kind === EvidenceDocKind.TEXT ? textContent : null,
+                isRevealed,
+            },
+        });
+        let node = null;
+        if (addToBoard) {
+            const count = await prisma.evidenceNode.count({ where: { campaignId } });
+            const x = Number.isFinite(Number(req.body?.x))
+                ? Number(req.body.x)
+                : 160 + (count % 5) * 60;
+            const y = Number.isFinite(Number(req.body?.y))
+                ? Number(req.body.y)
+                : 120 + Math.floor(count / 5) * 70;
+            node = await prisma.evidenceNode.create({
+                data: {
+                    campaignId,
+                    documentId: doc.id,
+                    kind: EvidenceNodeKind.DOCUMENT,
+                    title,
+                    content: description,
+                    x,
+                    y,
+                    rotation: Math.round((Math.random() * 4 - 2) * 10) / 10,
+                    color: 'parchment',
+                    zIndex: count + 1,
+                    createdByRole: EvidenceCreatorRole.MASTER,
+                },
+            });
+        }
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'document_created',
+        });
+        res.status(201).json({
+            document: formatEvidenceDocument(campaignId, doc),
+            node: node ? formatEvidenceNode(node) : null,
+        });
+    }
+    catch (error) {
+        console.error('Erro ao criar documento de evidência:', error);
+        if (req.file) {
+            try {
+                fs.unlinkSync(req.file.path);
+            }
+            catch {
+                // ignore
+            }
+        }
+        res.status(500).json({ error: 'Falha ao salvar o documento.' });
+    }
+});
+// Editar título/legenda/texto ou revelar/ocultar — só Mestre.
+app.patch('/api/campaigns/:id/evidence/documents/:docId', requireMaster, async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const docId = String(req.params.docId);
+        const existing = await prisma.evidenceDocument.findFirst({
+            where: { id: docId, campaignId },
+        });
+        if (!existing) {
+            res.status(404).json({ error: 'Documento não encontrado.' });
+            return;
+        }
+        const data = {};
+        if (typeof req.body?.title === 'string' && req.body.title.trim()) {
+            data.title = req.body.title.trim();
+        }
+        if (typeof req.body?.description === 'string') {
+            data.description = req.body.description.trim() || null;
+        }
+        if (typeof req.body?.textContent === 'string') {
+            data.textContent = req.body.textContent;
+        }
+        if (typeof req.body?.isRevealed === 'boolean') {
+            data.isRevealed = req.body.isRevealed;
+        }
+        else if (req.body?.isRevealed === 'true' ||
+            req.body?.isRevealed === 'false') {
+            data.isRevealed = req.body.isRevealed === 'true';
+        }
+        const updated = await prisma.evidenceDocument.update({
+            where: { id: docId },
+            data,
+        });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'document_updated',
+        });
+        res.json({ document: formatEvidenceDocument(campaignId, updated) });
+    }
+    catch (error) {
+        console.error('Erro ao atualizar documento:', error);
+        res.status(500).json({ error: 'Falha ao atualizar o documento.' });
+    }
+});
+// Excluir documento (banco + arquivo em disco) — só Mestre.
+app.delete('/api/campaigns/:id/evidence/documents/:docId', requireMaster, async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const docId = String(req.params.docId);
+        const existing = await prisma.evidenceDocument.findFirst({
+            where: { id: docId, campaignId },
+        });
+        if (!existing) {
+            res.status(404).json({ error: 'Documento não encontrado.' });
+            return;
+        }
+        await prisma.evidenceDocument.delete({ where: { id: docId } });
+        if (existing.storagePath) {
+            const filePath = path.join(EVIDENCE_DIR, path.basename(existing.storagePath));
+            try {
+                fs.unlinkSync(filePath);
+            }
+            catch {
+                // arquivo já ausente
+            }
+        }
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'document_deleted',
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao excluir documento:', error);
+        res.status(500).json({ error: 'Falha ao excluir o documento.' });
+    }
+});
+// Download/visualização inline do arquivo. Documento oculto exige cookie de Mestre.
+app.get('/api/campaigns/:id/evidence/files/:docId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const docId = String(req.params.docId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const doc = await prisma.evidenceDocument.findFirst({
+            where: { id: docId, campaignId },
+        });
+        if (!doc) {
+            res.status(404).json({ error: 'Documento não encontrado.' });
+            return;
+        }
+        if (!doc.isRevealed && !isEvidenceMaster(access)) {
+            res.status(403).json({ error: 'Documento ainda não revelado aos jogadores.' });
+            return;
+        }
+        if (!doc.storagePath) {
+            res.status(404).json({ error: 'Este documento não tem arquivo.' });
+            return;
+        }
+        const filePath = path.join(EVIDENCE_DIR, path.basename(doc.storagePath));
+        if (!fs.existsSync(filePath)) {
+            res.status(404).json({ error: 'Arquivo não encontrado em disco.' });
+            return;
+        }
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(doc.originalName || doc.title || 'documento')}`);
+        res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+        res.sendFile(filePath);
+    }
+    catch (error) {
+        console.error('Erro ao servir arquivo de evidência:', error);
+        res.status(500).json({ error: 'Falha ao abrir o arquivo.' });
+    }
+});
+// Criar cartão no quadro (nota/suspeito/local ou documento revelado).
+app.post('/api/campaigns/:id/evidence/nodes', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const rawKind = String(req.body?.kind || 'NOTE').toUpperCase();
+        const kindValues = Object.values(EvidenceNodeKind);
+        if (!kindValues.includes(rawKind)) {
+            res.status(400).json({ error: 'Tipo de cartão inválido.' });
+            return;
+        }
+        const kind = rawKind;
+        let documentId = null;
+        let title = String(req.body?.title ?? '').trim();
+        if (kind === EvidenceNodeKind.DOCUMENT) {
+            documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : null;
+            if (!documentId) {
+                res.status(400).json({ error: 'Informe o documento a fixar no quadro.' });
+                return;
+            }
+            const doc = await prisma.evidenceDocument.findFirst({
+                where: { id: documentId, campaignId },
+            });
+            if (!doc) {
+                res.status(404).json({ error: 'Documento não encontrado na campanha.' });
+                return;
+            }
+            if (!doc.isRevealed && !master) {
+                res.status(403).json({ error: 'Documento ainda não revelado aos jogadores.' });
+                return;
+            }
+            title = title || doc.title;
+        }
+        if (!title)
+            title = kind === EvidenceNodeKind.NOTE ? 'Nota' : String(kind);
+        const x = Number.isFinite(Number(req.body?.x)) ? Number(req.body.x) : 80;
+        const y = Number.isFinite(Number(req.body?.y)) ? Number(req.body.y) : 80;
+        const rotation = clampRotation(req.body?.rotation, 0);
+        const maxZ = await prisma.evidenceNode.aggregate({
+            where: { campaignId },
+            _max: { zIndex: true },
+        });
+        const node = await prisma.evidenceNode.create({
+            data: {
+                campaignId,
+                documentId,
+                kind,
+                title,
+                content: kind === EvidenceNodeKind.DOCUMENT
+                    ? null
+                    : typeof req.body?.content === 'string'
+                        ? req.body.content
+                        : null,
+                x,
+                y,
+                rotation,
+                color: safeEvidenceColor(req.body?.color, 'parchment'),
+                zIndex: (maxZ._max.zIndex ?? 0) + 1,
+                createdByRole: master
+                    ? EvidenceCreatorRole.MASTER
+                    : EvidenceCreatorRole.PLAYER,
+                createdBySessionId: access.sessionId ?? null,
+            },
+        });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'node_created',
+        });
+        res.status(201).json({ node: formatEvidenceNode(node) });
+    }
+    catch (error) {
+        console.error('Erro ao criar cartão de evidência:', error);
+        res.status(500).json({ error: 'Falha ao criar o cartão.' });
+    }
+});
+// Mover/editar cartão; travar/destravar é exclusivo do Mestre.
+app.patch('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const nodeId = String(req.params.nodeId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const node = await prisma.evidenceNode.findFirst({
+            where: { id: nodeId, campaignId },
+        });
+        if (!node) {
+            res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+            return;
+        }
+        const body = req.body ?? {};
+        const touchesLock = 'isLocked' in body;
+        const touchesContent = 'title' in body || 'content' in body || 'color' in body;
+        if (!master) {
+            if (node.kind === EvidenceNodeKind.DOCUMENT && node.documentId) {
+                const doc = await prisma.evidenceDocument.findFirst({
+                    where: { id: node.documentId, campaignId },
+                    select: { isRevealed: true },
+                });
+                if (!doc?.isRevealed) {
+                    res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+                    return;
+                }
+            }
+            if (node.isLocked) {
+                res.status(403).json({ error: 'Cartão travado pelo Mestre.' });
+                return;
+            }
+            if (touchesLock) {
+                res.status(403).json({ error: 'Apenas o Mestre pode travar cartões.' });
+                return;
+            }
+            if (node.kind === EvidenceNodeKind.DOCUMENT && touchesContent) {
+                res.status(403).json({
+                    error: 'Documentos oficiais só podem ser movidos pelos jogadores.',
+                });
+                return;
+            }
+        }
+        const data = {};
+        if (Number.isFinite(Number(body.x)))
+            data.x = Number(body.x);
+        if (Number.isFinite(Number(body.y)))
+            data.y = Number(body.y);
+        if ('rotation' in body)
+            data.rotation = clampRotation(body.rotation, node.rotation);
+        if (Number.isFinite(Number(body.zIndex))) {
+            data.zIndex = Math.max(1, Math.trunc(Number(body.zIndex)));
+        }
+        if (master && touchesLock)
+            data.isLocked = Boolean(body.isLocked);
+        if (master || node.kind !== EvidenceNodeKind.DOCUMENT) {
+            if (master && typeof body.color === 'string') {
+                data.color = safeEvidenceColor(body.color, node.color);
+            }
+            else if (!master && typeof body.color === 'string') {
+                data.color = safeEvidenceColor(body.color, node.color);
+            }
+            if (node.kind !== EvidenceNodeKind.DOCUMENT) {
+                if (typeof body.title === 'string' && body.title.trim()) {
+                    data.title = body.title.trim();
+                }
+                if (typeof body.content === 'string')
+                    data.content = body.content;
+            }
+        }
+        const updated = await prisma.evidenceNode.update({
+            where: { id: nodeId },
+            data,
+        });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'node_updated',
+        });
+        res.json({ node: formatEvidenceNode(updated) });
+    }
+    catch (error) {
+        console.error('Erro ao atualizar cartão de evidência:', error);
+        res.status(500).json({ error: 'Falha ao atualizar o cartão.' });
+    }
+});
+// Remover cartão: Mestre remove qualquer um; jogador só notas próprias.
+app.delete('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const nodeId = String(req.params.nodeId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const node = await prisma.evidenceNode.findFirst({
+            where: { id: nodeId, campaignId },
+        });
+        if (!node) {
+            res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+            return;
+        }
+        if (!master) {
+            if (node.kind === EvidenceNodeKind.DOCUMENT) {
+                res
+                    .status(403)
+                    .json({ error: 'Apenas o Mestre remove documentos do quadro.' });
+                return;
+            }
+            if (node.isLocked) {
+                res.status(403).json({ error: 'Cartão travado pelo Mestre.' });
+                return;
+            }
+            if (!access.sessionId ||
+                node.createdBySessionId !== access.sessionId) {
+                res
+                    .status(403)
+                    .json({ error: 'Só é possível remover cartões criados por você.' });
+                return;
+            }
+        }
+        await prisma.evidenceNode.delete({ where: { id: nodeId } });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'node_deleted',
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao remover cartão de evidência:', error);
+        res.status(500).json({ error: 'Falha ao remover o cartão.' });
+    }
+});
+// Criar fio entre cartões.
+app.post('/api/campaigns/:id/evidence/edges', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const sourceNodeId = typeof req.body?.sourceNodeId === 'string' ? req.body.sourceNodeId : '';
+        const targetNodeId = typeof req.body?.targetNodeId === 'string' ? req.body.targetNodeId : '';
+        if (!sourceNodeId || !targetNodeId || sourceNodeId === targetNodeId) {
+            res.status(400).json({ error: 'Ligue dois cartões diferentes.' });
+            return;
+        }
+        const nodes = await prisma.evidenceNode.findMany({
+            where: { id: { in: [sourceNodeId, targetNodeId] }, campaignId },
+            include: { document: { select: { isRevealed: true } } },
+        });
+        if (nodes.length !== 2) {
+            res.status(404).json({ error: 'Cartão de origem ou destino não encontrado.' });
+            return;
+        }
+        if (!master &&
+            nodes.some((n) => n.kind === EvidenceNodeKind.DOCUMENT && !n.document?.isRevealed)) {
+            res.status(403).json({ error: 'Documento ainda não revelado aos jogadores.' });
+            return;
+        }
+        const edge = await prisma.evidenceEdge.create({
+            data: {
+                campaignId,
+                sourceNodeId,
+                targetNodeId,
+                label: typeof req.body?.label === 'string' && req.body.label.trim()
+                    ? req.body.label.trim().slice(0, 120)
+                    : null,
+                color: safeEdgeColor(req.body?.color),
+            },
+        });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'edge_created',
+        });
+        res.status(201).json({ edge: formatEvidenceEdge(edge) });
+    }
+    catch (error) {
+        console.error('Erro ao criar fio de evidência:', error);
+        res.status(500).json({ error: 'Falha ao criar o fio.' });
+    }
+});
+app.patch('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const edgeId = String(req.params.edgeId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const edge = await prisma.evidenceEdge.findFirst({
+            where: { id: edgeId, campaignId },
+        });
+        if (!edge) {
+            res.status(404).json({ error: 'Fio não encontrado.' });
+            return;
+        }
+        const data = {};
+        if (typeof req.body?.label === 'string') {
+            data.label = req.body.label.trim().slice(0, 120) || null;
+        }
+        if (typeof req.body?.color === 'string') {
+            data.color = safeEdgeColor(req.body.color, edge.color);
+        }
+        const updated = await prisma.evidenceEdge.update({
+            where: { id: edgeId },
+            data,
+        });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'edge_updated',
+        });
+        res.json({ edge: formatEvidenceEdge(updated) });
+    }
+    catch (error) {
+        console.error('Erro ao atualizar fio de evidência:', error);
+        res.status(500).json({ error: 'Falha ao atualizar o fio.' });
+    }
+});
+app.delete('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const edgeId = String(req.params.edgeId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const edge = await prisma.evidenceEdge.findFirst({
+            where: { id: edgeId, campaignId },
+        });
+        if (!edge) {
+            res.status(404).json({ error: 'Fio não encontrado.' });
+            return;
+        }
+        await prisma.evidenceEdge.delete({ where: { id: edgeId } });
+        broadcastCampaignEvent(campaignId, 'evidence_updated', {
+            type: 'edge_deleted',
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao remover fio de evidência:', error);
+        res.status(500).json({ error: 'Falha ao remover o fio.' });
+    }
+});
+// ============================================================================
+// SISTEMA DE ÁUDIO — MÚSICAS DO MESTRE + ESTADO GLOBAL DA MESA
+// ============================================================================
+const MUSIC_DIR = path.join(UPLOADS_ROOT, 'music');
+fs.mkdirSync(MUSIC_DIR, { recursive: true });
+const MUSIC_MAX_BYTES = 30 * 1024 * 1024;
+const MUSIC_MIME_EXT = {
+    'audio/mpeg': '.mp3',
+    'audio/mp3': '.mp3',
+    'audio/ogg': '.ogg',
+    'audio/wav': '.wav',
+    'audio/x-wav': '.wav',
+    'audio/wave': '.wav',
+    'audio/mp4': '.m4a',
+    'audio/x-m4a': '.m4a',
+    'audio/m4a': '.m4a',
+};
+const MUSIC_EXT_MIME = {
+    '.mp3': 'audio/mpeg',
+    '.ogg': 'audio/ogg',
+    '.wav': 'audio/wav',
+    '.m4a': 'audio/mp4',
+};
+const MUSIC_CATEGORIES = new Set([
+    'THEME',
+    'INVESTIGATION',
+    'TENSION',
+    'COMBAT',
+    'OTHER',
+]);
+const MUSIC_MODES = new Set(['DEFAULT', 'TRACK', 'NONE']);
+const musicUpload = multer({
+    storage: multer.diskStorage({
+        destination: (_req, _file, cb) => cb(null, MUSIC_DIR),
+        filename: (_req, file, cb) => {
+            const originalExt = path.extname(file.originalname || '').toLowerCase();
+            const ext = MUSIC_MIME_EXT[file.mimetype] || originalExt;
+            cb(null, `${crypto.randomUUID()}${MUSIC_EXT_MIME[ext] ? ext : '.mp3'}`);
+        },
+    }),
+    limits: { fileSize: MUSIC_MAX_BYTES, files: 24 },
+    fileFilter: (_req, file, cb) => {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        if (!MUSIC_MIME_EXT[file.mimetype] && !MUSIC_EXT_MIME[ext]) {
+            cb(new Error('Formato não permitido. Use MP3, OGG, WAV ou M4A.'));
+            return;
+        }
+        cb(null, true);
+    },
+});
+function runMusicUpload(req, res, next) {
+    musicUpload.fields([
+        { name: 'files', maxCount: 24 },
+        { name: 'file', maxCount: 24 },
+    ])(req, res, (err) => {
+        if (err) {
+            const isSize = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+            res.status(isSize ? 413 : 400).json({
+                error: isSize
+                    ? 'Arquivo excede o limite de 30MB.'
+                    : err instanceof Error
+                        ? err.message
+                        : 'Falha no upload da música.',
+            });
+            return;
+        }
+        next();
+    });
+}
+function formatMusicTrack(track) {
+    return {
+        id: track.id,
+        title: track.title,
+        category: track.category,
+        durationSec: track.durationSec,
+        originalName: track.originalName,
+        mimeType: track.mimeType,
+        sizeBytes: track.sizeBytes,
+        sortOrder: track.sortOrder,
+        createdAt: track.createdAt.toISOString(),
+        updatedAt: track.updatedAt.toISOString(),
+        streamUrl: `/api/audio/tracks/${track.id}/stream`,
+    };
+}
+async function ensureAudioState() {
+    let state = await prisma.systemAudioState.findUnique({
+        where: { id: 'global' },
+    });
+    if (!state) {
+        state = await prisma.systemAudioState.create({ data: { id: 'global' } });
+    }
+    if (state.activeMode === 'TRACK') {
+        const track = state.activeTrackId
+            ? await prisma.musicTrack.findUnique({
+                where: { id: state.activeTrackId },
+                select: { id: true },
+            })
+            : null;
+        if (!track) {
+            state = await prisma.systemAudioState.update({
+                where: { id: 'global' },
+                data: { activeMode: ActiveMusicMode.DEFAULT, activeTrackId: null },
+            });
+        }
+    }
+    return state;
+}
+async function buildAudioStatePayload() {
+    const state = await ensureAudioState();
+    const track = state.activeMode === 'TRACK' && state.activeTrackId
+        ? await prisma.musicTrack.findUnique({
+            where: { id: state.activeTrackId },
+        })
+        : null;
+    return {
+        activeMode: state.activeMode,
+        activeTrackId: track ? track.id : null,
+        activeTrack: track ? formatMusicTrack(track) : null,
+        tableVolume: state.tableVolume,
+    };
+}
+// Estado público da música do sistema (todos os clientes sincronizam).
+app.get('/api/audio/state', async (_req, res) => {
+    try {
+        res.json(await buildAudioStatePayload());
+    }
+    catch (error) {
+        console.error('Erro ao carregar estado de áudio:', error);
+        res.status(500).json({ error: 'Falha ao carregar estado de áudio.' });
+    }
+});
+// Lista de músicas enviadas pelo Mestre.
+app.get('/api/audio/tracks', requireMaster, async (_req, res) => {
+    try {
+        const tracks = await prisma.musicTrack.findMany({
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        res.json({ tracks: tracks.map(formatMusicTrack) });
+    }
+    catch (error) {
+        console.error('Erro ao listar músicas:', error);
+        res.status(500).json({ error: 'Falha ao listar músicas.' });
+    }
+});
+// Upload de uma ou várias músicas.
+app.post('/api/audio/tracks', requireMaster, runMusicUpload, async (req, res) => {
+    const filesObj = (req.files ?? {});
+    const uploaded = [
+        ...(Array.isArray(filesObj.files) ? filesObj.files : []),
+        ...(Array.isArray(filesObj.file) ? filesObj.file : []),
+    ];
+    if (uploaded.length === 0) {
+        res.status(400).json({ error: 'Envie ao menos um arquivo de áudio.' });
+        return;
+    }
+    try {
+        let metaList = [];
+        if (typeof req.body?.meta === 'string' && req.body.meta.trim()) {
+            try {
+                const parsed = JSON.parse(req.body.meta);
+                if (Array.isArray(parsed))
+                    metaList = parsed;
+            }
+            catch {
+                metaList = [];
+            }
+        }
+        const bodyCategory = typeof req.body?.category === 'string' &&
+            MUSIC_CATEGORIES.has(req.body.category)
+            ? req.body.category
+            : MusicCategory.THEME;
+        const bodyTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+        const bodyDuration = Number.isFinite(Number(req.body?.durationSec)) &&
+            Number(req.body?.durationSec) > 0
+            ? Math.round(Number(req.body.durationSec))
+            : null;
+        const aggregate = await prisma.musicTrack.aggregate({
+            _max: { sortOrder: true },
+        });
+        let nextOrder = (aggregate._max.sortOrder ?? -1) + 1;
+        const createdIds = [];
+        for (let i = 0; i < uploaded.length; i += 1) {
+            const file = uploaded[i];
+            const meta = metaList[i] ?? {};
+            const metaCategory = typeof meta.category === 'string' &&
+                MUSIC_CATEGORIES.has(meta.category)
+                ? meta.category
+                : bodyCategory;
+            const metaDuration = typeof meta.durationSec === 'number' &&
+                Number.isFinite(meta.durationSec) &&
+                meta.durationSec > 0
+                ? Math.round(meta.durationSec)
+                : null;
+            const baseName = path
+                .basename(file.originalname || 'Faixa', path.extname(file.originalname || ''))
+                .trim();
+            const title = (typeof meta.title === 'string' && meta.title.trim()) ||
+                baseName ||
+                (bodyTitle && uploaded.length === 1 ? bodyTitle : '') ||
+                'Faixa sem título';
+            const ext = path.extname(file.filename).toLowerCase();
+            const track = await prisma.musicTrack.create({
+                data: {
+                    title,
+                    category: metaCategory,
+                    durationSec: metaDuration ?? bodyDuration,
+                    storagePath: file.filename,
+                    originalName: file.originalname || null,
+                    mimeType: file.mimetype && file.mimetype.startsWith('audio/')
+                        ? file.mimetype
+                        : MUSIC_EXT_MIME[ext] || 'audio/mpeg',
+                    sizeBytes: file.size,
+                    sortOrder: nextOrder,
+                },
+            });
+            nextOrder += 1;
+            createdIds.push(track.id);
+        }
+        const tracks = await prisma.musicTrack.findMany({
+            where: { id: { in: createdIds } },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        res.status(201).json({ tracks: tracks.map(formatMusicTrack) });
+    }
+    catch (error) {
+        for (const file of uploaded) {
+            try {
+                fs.unlinkSync(file.path);
+            }
+            catch {
+                // ignore
+            }
+        }
+        console.error('Erro no upload de música:', error);
+        res.status(500).json({ error: 'Falha ao salvar as músicas.' });
+    }
+});
+// Reordenar músicas (deve vir antes de /:trackId).
+app.patch('/api/audio/tracks/reorder', requireMaster, async (req, res) => {
+    try {
+        const orderedIds = Array.isArray(req.body?.orderedIds)
+            ? req.body.orderedIds.filter((id) => typeof id === 'string' && id.length > 0)
+            : [];
+        if (orderedIds.length === 0) {
+            res.status(400).json({ error: 'orderedIds é obrigatório.' });
+            return;
+        }
+        await prisma.$transaction(orderedIds.map((id, index) => prisma.musicTrack.update({
+            where: { id },
+            data: { sortOrder: index },
+        })));
+        const tracks = await prisma.musicTrack.findMany({
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        res.json({ tracks: tracks.map(formatMusicTrack) });
+    }
+    catch (error) {
+        console.error('Erro ao reordenar músicas:', error);
+        res.status(500).json({ error: 'Falha ao reordenar músicas.' });
+    }
+});
+// Renomear / mudar categoria.
+app.patch('/api/audio/tracks/:trackId', requireMaster, async (req, res) => {
+    try {
+        const trackId = String(req.params.trackId);
+        const existing = await prisma.musicTrack.findUnique({ where: { id: trackId } });
+        if (!existing) {
+            res.status(404).json({ error: 'Música não encontrada.' });
+            return;
+        }
+        const data = {};
+        if (typeof req.body?.title === 'string' && req.body.title.trim()) {
+            data.title = req.body.title.trim();
+        }
+        if (typeof req.body?.category === 'string' &&
+            MUSIC_CATEGORIES.has(req.body.category)) {
+            data.category = req.body.category;
+        }
+        const track = await prisma.musicTrack.update({
+            where: { id: trackId },
+            data,
+        });
+        res.json({ track: formatMusicTrack(track) });
+    }
+    catch (error) {
+        console.error('Erro ao atualizar música:', error);
+        res.status(500).json({ error: 'Falha ao atualizar música.' });
+    }
+});
+// Excluir música (registro + arquivo). Se era a ativa, volta ao padrão.
+app.delete('/api/audio/tracks/:trackId', requireMaster, async (req, res) => {
+    try {
+        const trackId = String(req.params.trackId);
+        const track = await prisma.musicTrack.findUnique({ where: { id: trackId } });
+        if (!track) {
+            res.status(404).json({ error: 'Música não encontrada.' });
+            return;
+        }
+        await prisma.musicTrack.delete({ where: { id: trackId } });
+        try {
+            const filePath = path.join(MUSIC_DIR, path.basename(track.storagePath));
+            if (fs.existsSync(filePath))
+                fs.unlinkSync(filePath);
+        }
+        catch {
+            // arquivo já ausente: ignora
+        }
+        const state = await prisma.systemAudioState.findUnique({
+            where: { id: 'global' },
+        });
+        if (state && state.activeTrackId === trackId) {
+            await prisma.systemAudioState.update({
+                where: { id: 'global' },
+                data: { activeMode: ActiveMusicMode.DEFAULT, activeTrackId: null },
+            });
+        }
+        res.json({ ok: true, state: await buildAudioStatePayload() });
+    }
+    catch (error) {
+        console.error('Erro ao excluir música:', error);
+        res.status(500).json({ error: 'Falha ao excluir música.' });
+    }
+});
+// Alterar o estado global de áudio da mesa.
+app.patch('/api/audio/state', requireMaster, async (req, res) => {
+    try {
+        await ensureAudioState();
+        const data = {};
+        const requestedMode = typeof req.body?.activeMode === 'string' &&
+            MUSIC_MODES.has(req.body.activeMode)
+            ? req.body.activeMode
+            : undefined;
+        if (requestedMode)
+            data.activeMode = requestedMode;
+        if (typeof req.body?.tableVolume !== 'undefined') {
+            const vol = Number(req.body.tableVolume);
+            if (!Number.isFinite(vol)) {
+                res.status(400).json({ error: 'tableVolume inválido.' });
+                return;
+            }
+            data.tableVolume = Math.max(0, Math.min(1, vol));
+        }
+        let nextMode = requestedMode;
+        const hasTrackId = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'activeTrackId');
+        if (hasTrackId) {
+            const rawTrackId = req.body.activeTrackId;
+            const nextTrackId = typeof rawTrackId === 'string' && rawTrackId.trim()
+                ? rawTrackId.trim()
+                : null;
+            if (nextTrackId) {
+                const track = await prisma.musicTrack.findUnique({
+                    where: { id: nextTrackId },
+                    select: { id: true },
+                });
+                if (!track) {
+                    res.status(404).json({ error: 'Música não encontrada.' });
+                    return;
+                }
+                data.activeTrackId = nextTrackId;
+                if (!nextMode)
+                    nextMode = ActiveMusicMode.TRACK;
+                data.activeMode = nextMode;
+            }
+            else {
+                data.activeTrackId = null;
+                if (nextMode === ActiveMusicMode.TRACK) {
+                    res.status(400).json({
+                        error: 'activeTrackId é obrigatório no modo TRACK.',
+                    });
+                    return;
+                }
+            }
+        }
+        if (nextMode === ActiveMusicMode.TRACK) {
+            const current = await ensureAudioState();
+            const trackId = hasTrackId ? data.activeTrackId : current.activeTrackId;
+            if (!trackId) {
+                res.status(400).json({ error: 'activeTrackId é obrigatório no modo TRACK.' });
+                return;
+            }
+            data.activeMode = ActiveMusicMode.TRACK;
+            data.activeTrackId = trackId;
+        }
+        else if (nextMode === ActiveMusicMode.DEFAULT ||
+            nextMode === ActiveMusicMode.NONE) {
+            data.activeMode = nextMode;
+            if (!hasTrackId)
+                data.activeTrackId = null;
+            else
+                data.activeTrackId = null;
+        }
+        await prisma.systemAudioState.update({
+            where: { id: 'global' },
+            data,
+        });
+        res.json(await buildAudioStatePayload());
+    }
+    catch (error) {
+        console.error('Erro ao atualizar estado de áudio:', error);
+        res.status(500).json({ error: 'Falha ao atualizar estado de áudio.' });
+    }
+});
+// Streaming público da faixa (sendFile suporta Range / 206).
+app.get('/api/audio/tracks/:trackId/stream', async (req, res) => {
+    try {
+        const track = await prisma.musicTrack.findUnique({
+            where: { id: String(req.params.trackId) },
+        });
+        if (!track) {
+            res.status(404).json({ error: 'Música não encontrada.' });
+            return;
+        }
+        const absPath = path.join(MUSIC_DIR, path.basename(track.storagePath));
+        if (!fs.existsSync(absPath)) {
+            res.status(404).json({ error: 'Arquivo de áudio ausente.' });
+            return;
+        }
+        const ext = path.extname(absPath).toLowerCase();
+        const mime = MUSIC_EXT_MIME[ext] || track.mimeType || 'audio/mpeg';
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.sendFile(absPath, (err) => {
+            if (err && !res.headersSent)
+                res.status(404).end();
+        });
+    }
+    catch (error) {
+        console.error('Erro ao transmitir música:', error);
+        if (!res.headersSent) {
+            res.status(500).json({ error: 'Falha ao transmitir a música.' });
+        }
     }
 });
 // Limpeza periódica das travas de sessão expiradas (timeout/sem heartbeat)

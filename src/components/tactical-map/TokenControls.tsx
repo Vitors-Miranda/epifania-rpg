@@ -34,7 +34,7 @@ export const TokenControls: React.FC<TokenControlsProps> = ({
 
   return (
     <div
-      className="epi-popover pointer-events-auto absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-2.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-md select-none"
+      className="epi-popover pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md select-none"
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* Identificação do Token */}

@@ -1,10 +1,12 @@
 import React from 'react';
-import { motion } from 'framer-motion';
 import { Check } from 'lucide-react';
 
 export interface WizardStepItem {
   id: number;
+  /** Nome completo da etapa (tooltip e acessibilidade). */
   title: string;
+  /** Rótulo curto exibido na barra horizontal. */
+  shortLabel?: string;
 }
 
 interface WizardStepperProps {
@@ -17,9 +19,9 @@ interface WizardStepperProps {
 }
 
 /**
- * Trilho horizontal de etapas do wizard em pílula glass: concluída
- * (esmeralda suave), ativa (pílula deslizante em latão via layoutId) e
- * pendente. Rolagem horizontal discreta em telas estreitas.
+ * Trilho horizontal de etapas do wizard, direto sobre a Top Bar (sem caixas
+ * grandes): indicador quadrado-suave + rótulo curto, com conectores flexíveis.
+ * Em telas < 1280px só a etapa ativa mostra o rótulo de texto.
  */
 export const WizardStepper: React.FC<WizardStepperProps> = ({
   steps,
@@ -31,56 +33,64 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
   return (
     <nav
       aria-label="Etapas de criação"
-      className={`epifania-no-scrollbar mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/10 bg-[#0c110f]/80 p-1.5 shadow-[0_18px_44px_-26px_rgba(0,0,0,0.95)] backdrop-blur-md ${className}`}
+      className={`flex min-w-0 flex-1 items-center justify-between ${className}`}
     >
-      {steps.map((s) => {
+      {steps.map((s, idx) => {
         const active = current === s.id;
         const completed = current > s.id;
         const selectable = canSelect ? canSelect(s.id) : s.id <= current;
         const number = String(s.id).padStart(2, '0');
+        const label = s.shortLabel ?? s.title;
+        const prev = steps[idx - 1];
+        const connectorDone = prev ? current > prev.id : false;
         return (
-          <button
-            key={s.id}
-            type="button"
-            disabled={!selectable}
-            data-hud-click="tab"
-            onClick={() => onSelect(s.id)}
-            aria-current={active ? 'step' : undefined}
-            className={`relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 disabled:cursor-not-allowed disabled:opacity-40 ${
-              active
-                ? 'text-white'
-                : completed
-                  ? 'text-emerald-100/90 hover:bg-emerald-400/10'
-                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-            }`}
-          >
-            {active && (
-              <motion.span
-                layoutId="wizard-step-pill"
-                className="absolute inset-0 rounded-full border border-brass-400/50 bg-brass-500/15"
-                transition={{
-                  type: 'spring',
-                  stiffness: 420,
-                  damping: 34,
-                  mass: 0.6,
-                }}
+          <React.Fragment key={s.id}>
+            {idx > 0 && (
+              <span
+                aria-hidden
+                className={`mx-1 h-px min-w-[4px] flex-1 sm:mx-1.5 sm:min-w-[8px] sm:max-w-[36px] ${
+                  connectorDone ? 'bg-emerald-400/40' : 'bg-white/10'
+                }`}
               />
             )}
-            <span
-              className={`relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[9px] font-bold ${
+            <button
+              type="button"
+              disabled={!selectable}
+              data-hud-click="tab"
+              title={s.title}
+              onClick={() => onSelect(s.id)}
+              aria-current={active ? 'step' : undefined}
+              aria-label={`Etapa ${number}: ${s.title}`}
+              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:opacity-45 ${
                 active
-                  ? 'bg-brass-450 text-argus-950'
-                  : completed
-                    ? 'bg-emerald-400/90 text-emerald-950'
-                    : 'bg-white/[0.06] text-zinc-400'
+                  ? 'bg-[#d99b38]/10 px-2.5 py-1.5'
+                  : 'px-1 py-1.5 hover:bg-white/[0.05]'
               }`}
             >
-              {completed ? <Check className="h-2.5 w-2.5" /> : number}
-            </span>
-            <span className="relative z-10 text-[11px] font-semibold leading-tight">
-              {s.title}
-            </span>
-          </button>
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold sm:h-6 sm:w-6 ${
+                  active
+                    ? 'bg-[#d99b38] text-[#0b0f0d]'
+                    : completed
+                      ? 'border border-emerald-400/30 bg-emerald-500/20 text-emerald-300'
+                      : 'border border-white/10 bg-white/5 text-stone-400'
+                }`}
+              >
+                {completed ? <Check className="h-3 w-3" /> : number}
+              </span>
+              <span
+                className={`text-xs ${
+                  active
+                    ? 'inline font-semibold text-[#f4d06f]'
+                    : completed
+                      ? 'hidden font-medium text-stone-200 xl:inline'
+                      : 'hidden font-medium text-stone-400 xl:inline'
+                }`}
+              >
+                {label}
+              </span>
+            </button>
+          </React.Fragment>
         );
       })}
     </nav>

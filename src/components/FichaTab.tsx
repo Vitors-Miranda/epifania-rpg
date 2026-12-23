@@ -19,16 +19,13 @@ import { EQUIPMENT_CATALOG } from '../data/equipmentCatalog';
 import type {
   AcquiredTalent,
   AttributesMap,
-  CharacterIdentity,
   CurrentSessionState,
   DerivedMaximums,
   EquipmentItem,
-  IdentitySubTab,
   InventoryEntry,
   NavTabId,
 } from '../types/character';
 import {
-  getIdentityCompletion,
   getMaxTalentsLimit,
   getShortTalentSummary,
   parseArmorRating,
@@ -39,7 +36,6 @@ import { CurrentStateBlock } from './CurrentStateBlock';
 import { OperationalSummaryCard } from './OperationalSummaryCard';
 
 interface FichaTabProps {
-  identity: CharacterIdentity;
   attributes: AttributesMap;
   keyAttribute: AttributeKey;
   skills: Record<string, number>;
@@ -52,9 +48,6 @@ interface FichaTabProps {
   current: CurrentSessionState;
   overloadAlert: string | null;
   onDismissOverloadAlert: () => void;
-  identityBannerDismissed: boolean;
-  onDismissIdentityBanner: () => void;
-  onCompleteIdentity: (subTab: IdentitySubTab) => void;
   onChangeCurrent: (field: keyof CurrentSessionState, delta: number) => void;
   onResetCurrent: () => void;
   onChangeSkillLevel: (skillId: string, delta: number) => void;
@@ -79,7 +72,6 @@ interface FichaTabProps {
  * cartões escuros no padrão da Tela de Início. Sem o widget "Rolar dados".
  */
 export const FichaTab: React.FC<FichaTabProps> = ({
-  identity,
   attributes,
   keyAttribute,
   skills,
@@ -92,9 +84,6 @@ export const FichaTab: React.FC<FichaTabProps> = ({
   current,
   overloadAlert,
   onDismissOverloadAlert,
-  identityBannerDismissed,
-  onDismissIdentityBanner,
-  onCompleteIdentity,
   onChangeCurrent,
   onResetCurrent,
   onChangeSkillLevel,
@@ -115,22 +104,6 @@ export const FichaTab: React.FC<FichaTabProps> = ({
     campaignConfig.STARTING_SKILL_POINTS - usedSkillPoints
   );
   const maxTalentsLimit = getMaxTalentsLimit(attributes);
-  const identityCompletion = useMemo(
-    () => getIdentityCompletion(identity),
-    [identity]
-  );
-  const showIdentityBanner =
-    !identityBannerDismissed && identityCompletion.percent < 100;
-
-  const missingSummaryText = useMemo(() => {
-    if (
-      identityCompletion.missingTraits.length > 0 &&
-      identityCompletion.missingIdentification.length === 0
-    ) {
-      return `Complete os traços na aba Identidade — faltam: ${identityCompletion.missingTraits.join(', ')}.`;
-    }
-    return `Complete sua ficha na aba Identidade — faltam: ${identityCompletion.missingAll.join(', ')}.`;
-  }, [identityCompletion]);
 
   const allEquipment = useMemo(() => {
     const base = catalogItems.length > 0 ? catalogItems : EQUIPMENT_CATALOG;
@@ -170,46 +143,6 @@ export const FichaTab: React.FC<FichaTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Banner sutil de conclusão da aba Identidade */}
-      {showIdentityBanner && (
-        <div
-          role="region"
-          aria-label="Aviso de preenchimento da Identidade"
-          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-brass-400/30 bg-brass-500/[0.08] px-3.5 py-2 text-xs"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="shrink-0 rounded-full border border-brass-400/40 bg-brass-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-brass-200">
-              Identidade: {identityCompletion.percent}%
-            </span>
-            <p
-              className="truncate text-[11px] text-zinc-300"
-              title={missingSummaryText}
-            >
-              {missingSummaryText}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onCompleteIdentity(identityCompletion.targetSubTab)}
-              className="whitespace-nowrap rounded-full bg-[#d99b38] px-3 py-1 text-[11px] font-semibold text-[#0b0f0d] transition hover:bg-[#e5a93c]"
-            >
-              Completar Identidade →
-            </button>
-            <button
-              type="button"
-              onClick={onDismissIdentityBanner}
-              aria-label="Dispensar aviso de identidade"
-              title="Dispensar durante esta sessão"
-              className="rounded-full p-1 text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Aviso Visual Destacado de Sobrecarga Mental */}
       {overloadAlert && (
         <div
@@ -505,7 +438,7 @@ export const FichaTab: React.FC<FichaTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab('equipamento')}
+                onClick={() => onNavigateTab('inventario')}
                 className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:text-white"
               >
                 Gerenciar

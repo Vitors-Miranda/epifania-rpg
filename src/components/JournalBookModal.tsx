@@ -2,22 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  AlertTriangle,
   BookOpen,
   Check,
-  Clock,
   Flame,
-  Heart,
   HelpCircle,
   IdCard,
-  LayoutGrid,
   MapPin,
-  Minus,
   Package,
-  Plus,
   RotateCcw,
   Search,
-  ShieldAlert,
   Sparkles,
   Swords,
   Trash2,
@@ -48,6 +41,8 @@ import {
   sumSkillPoints,
 } from '../utils/yzeCalculations';
 import { FieldNotebook } from './FieldNotebook';
+import { VitalityTrackers } from './VitalityTrackers';
+import { useHudSound } from '../sound/SoundProvider';
 
 type BookmarkId = 'dossie' | 'anotacoes';
 export type JournalInitialBookmark = 'ficha' | 'inventario' | 'anotacoes';
@@ -140,6 +135,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
   onAdjustQuantity,
 }) => {
   const reduced = useReducedMotion();
+  const { play } = useHudSound();
   const [bookmark, setBookmark] = useState<BookmarkId>(
     initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie'
   );
@@ -149,6 +145,11 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     if (!open) return;
     setBookmark(initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie');
   }, [open, initialBookmark]);
+
+  // Som de página ao abrir o livro.
+  useEffect(() => {
+    if (open) play('pageTurn');
+  }, [open, play]);
 
   // Fechar com Esc
   useEffect(() => {
@@ -296,36 +297,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
 
   /* ------------------------------ Páginas ------------------------------ */
 
-  const vitalCards: Array<{
-    field: keyof CurrentSessionState;
-    label: string;
-    value: string;
-    icon: React.ComponentType<{ className?: string }>;
-    tone: string;
-  }> = [
-    {
-      field: 'health',
-      label: 'Vida',
-      value: `${sheet.current.health}/${derived.maxHealth}`,
-      icon: Heart,
-      tone: 'text-[#8d2f2f]',
-    },
-    {
-      field: 'stress',
-      label: 'Estresse',
-      value: `${sheet.current.stress}/${derived.maxStress}`,
-      icon: AlertTriangle,
-      tone: 'text-[#94621a]',
-    },
-    {
-      field: 'sanity',
-      label: 'Sanidade',
-      value: `${sheet.current.sanity}/${derived.maxSanity}`,
-      icon: ShieldAlert,
-      tone: 'text-[#2f5a6b]',
-    },
-  ];
-
   const dossierLeft = (
     <div className="space-y-4">
       {/* Retrato + identidade */}
@@ -402,48 +373,15 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
         </div>
       </div>
 
-      {/* Estado vital compacto */}
+      {/* Estado vital compacto — gravura em tinta sobre pergaminho */}
       <div>
         <PageLabel>Estado Vital</PageLabel>
-        <div className="grid grid-cols-3 gap-1.5">
-          {vitalCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.field}
-                className="rounded-lg border border-[#b9a57e]/80 bg-[#f2e9d5]/55 px-1.5 py-1.5 text-center"
-              >
-                <div
-                  className={`flex items-center justify-center gap-1 font-mono text-[8px] font-bold uppercase tracking-wide ${card.tone}`}
-                >
-                  <Icon className="h-2.5 w-2.5" />
-                  {card.label}
-                </div>
-                <p className="my-0.5 font-mono text-sm font-bold tabular-nums text-[#221910]">
-                  {card.value}
-                </p>
-                <div className="flex justify-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onChangeCurrent(card.field, -1)}
-                    aria-label={`Reduzir ${card.label}`}
-                    className="flex h-5 w-6 items-center justify-center rounded-md border border-[#b9a57e] bg-[#f8f1e0] text-[#4a3a26] transition hover:border-[#9a6f26] active:scale-95"
-                  >
-                    <Minus className="h-2.5 w-2.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeCurrent(card.field, 1)}
-                    aria-label={`Aumentar ${card.label}`}
-                    className="flex h-5 w-6 items-center justify-center rounded-md border border-[#b9a57e] bg-[#f8f1e0] text-[#4a3a26] transition hover:border-[#9a6f26] active:scale-95"
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <VitalityTrackers
+          current={sheet.current}
+          derived={derived}
+          onChangeCurrent={onChangeCurrent}
+          variant="parchment"
+        />
       </div>
 
       {/* Especialidades & Dons */}
@@ -750,29 +688,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
         )}
       </div>
 
-      {/* Espaço preparado para o futuro Quadro de Evidências */}
-      <div
-        className="rounded-lg border border-[#b9a57e]/80 bg-[#f2e9d5]/35 p-3"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, rgba(122, 92, 42, 0.16) 27px, rgba(122, 92, 42, 0.16) 28px)',
-          backgroundSize: '100% 28px',
-        }}
-      >
-        <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#7a4b1e]">
-          <LayoutGrid className="h-3.5 w-3.5" />
-          Quadro de Evidências
-        </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-[#6b5a44]">
-          Espaço reservado para o futuro quadro de evidências da campanha. As
-          linhas pautadas acima ficam prontas para rascunhos rápidos da sessão.
-        </p>
-        <div className="flex items-center gap-1.5 pt-3 font-mono text-[9px] uppercase tracking-wider text-[#9a8a70]">
-          <Clock className="h-3 w-3" />
-          Em breve
-        </div>
-        <div aria-hidden className="h-16" />
-      </div>
     </div>
   );
 
@@ -934,12 +849,16 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
                   <motion.button
                     key={tab.id}
                     type="button"
-                    onClick={() => setBookmark(tab.id)}
+                    onClick={() => {
+                      if (tab.id !== bookmark) {
+                        setBookmark(tab.id);
+                        play('pageTurn');
+                      }
+                    }}
                     aria-pressed={active}
                     aria-label={tab.title}
                     title={tab.title}
                     data-hud="hover"
-                    data-hud-click="tab"
                     animate={{ x: active ? -7 : 0, opacity: active ? 1 : 0.85 }}
                     transition={{
                       type: 'spring',

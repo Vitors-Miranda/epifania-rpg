@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Eraser, Flame, Minus, Plus, Sparkles, X } from 'lucide-react';
 import type { RollRequest } from '../types/character';
+import { useHudSound } from '../sound/SoundProvider';
 import {
   DiceTray3D,
   type DiceTray3DHandle,
@@ -96,6 +97,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
   onUsePride,
 }) => {
   const reduced = useReducedMotion();
+  const { play } = useHudSound();
   const trayRef = useRef<DiceTray3DHandle | null>(null);
   const pendingMetaRef = useRef<PendingMeta | null>(null);
 
@@ -139,6 +141,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
           allowPush: rollRequest.allowPush,
           isDomInvocation: Boolean(rollRequest.isDomInvocation),
         };
+        play('diceRoll');
         trayRef.current?.throwPool(6, total);
       }
     } else {
@@ -162,6 +165,23 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
       const successes = values.filter((v) => v === 6).length;
       const ones = values.filter((v) => v === 1).length;
       const expression = summarizeDice(dice);
+
+      // Sons de resultado: uma única vez ao estabilizar (nunca em loop).
+      if (meta?.kind === 'roll') {
+        if (successes > 0) play('diceSuccess');
+        if (ones > 0) {
+          if (successes > 0) {
+            window.setTimeout(() => play('diceBane'), 220);
+          } else {
+            play('diceBane');
+          }
+        }
+      } else if (meta?.kind === 'push') {
+        const pushedOne = dice.some((d) => !d.locked && d.value === 1);
+        const pushedSix = dice.some((d) => !d.locked && d.value === 6);
+        if (pushedOne) play('diceBane');
+        else if (pushedSix) play('diceSuccess');
+      }
 
       if (meta?.kind === 'push') {
         // Estresse só entra se um dado RE-ROLADO tirar 1 (os 1 travados são da rolagem anterior)
@@ -211,7 +231,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
         domHazardLostSanity: prev?.domHazardLostSanity ?? false,
       }));
     },
-    [onPushRoll, onDomHazardSanityLoss]
+    [onPushRoll, onDomHazardSanityLoss, play]
   );
 
   const handleRollingChange = useCallback((rolling: boolean) => {
@@ -234,6 +254,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
     setSelectedSides(sides);
     if (busy) return;
     pendingMetaRef.current = null;
+    play('diceRoll');
     trayRef.current?.spawnDie(sides);
   };
 
@@ -274,6 +295,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
       isDomInvocation: Boolean(rollRequest?.isDomInvocation),
     };
     setResult(null);
+    play('diceRoll');
     trayRef.current?.throwPool(selectedSides, poolCount);
   };
 
@@ -284,6 +306,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
       allowPush: result.allowPush,
       isDomInvocation: false,
     };
+    play('dicePush');
     trayRef.current?.pushMisses();
   };
 

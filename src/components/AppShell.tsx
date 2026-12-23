@@ -6,11 +6,9 @@ import {
   PanelLeftOpen,
   TrainFront,
   UserRound,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { campaignConfig } from '../config/campaignConfig';
-import { useHudSound } from '../sound/SoundProvider';
+import { AudioMixer } from './AudioMixer';
 
 export type HomeSection = 'inicio' | 'personagem';
 
@@ -46,8 +44,6 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
       return true;
     }
   });
-
-  const { muted, toggleMuted } = useHudSound();
 
   useEffect(() => {
     try {
@@ -130,8 +126,9 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
           })}
         </nav>
 
-        {/* Som do HUD + Recolher / expandir */}
+        {/* Mixer de áudio + Recolher / expandir */}
         <div className="space-y-0.5 border-t border-white/[0.06] p-2.5">
+          <AudioMixer variant="sidebar" expanded={expanded} />
           {/* Acesso discreto à área isolada do Mestre (sem texto chamativo) */}
           <a
             href="/mestre"
@@ -148,27 +145,6 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
               <span className="sr-only">Acesso restrito</span>
             )}
           </a>
-          <button
-            type="button"
-            onClick={toggleMuted}
-            aria-pressed={muted}
-            title={muted ? 'Ativar som do HUD' : 'Silenciar som do HUD'}
-            aria-label={muted ? 'Ativar som do HUD' : 'Silenciar som do HUD'}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-zinc-500 transition hover:bg-white/[0.04] hover:text-zinc-200"
-          >
-            {muted ? (
-              <VolumeX className="h-[18px] w-[18px] shrink-0" />
-            ) : (
-              <Volume2 className="h-[18px] w-[18px] shrink-0 text-brass-400" />
-            )}
-            {expanded ? (
-              <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em]">
-                {muted ? 'Som do HUD: mudo' : 'Som do HUD: ligado'}
-              </span>
-            ) : (
-              <span className="sr-only">{muted ? 'Mudo' : 'Som ligado'}</span>
-            )}
-          </button>
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}

@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@xyflow/react": "^12.12.1",
     "cannon-es": "^0.20.0",
     "framer-motion": "^15.0.3",
     "lucide-react": "^0.468.0",

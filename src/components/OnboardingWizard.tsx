@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Backpack,
   Check,
   Coins,
   Flame,
@@ -18,7 +17,6 @@ import {
   Star,
   Trash2,
   Upload,
-  User,
 } from 'lucide-react';
 import { StepTransition } from './motion/StepTransition';
 import { WizardStepper } from './wizard/WizardStepper';
@@ -69,35 +67,46 @@ interface OnboardingWizardProps {
 
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
-const STEPS: Array<{ id: WizardStep; title: string; subtitle: string }> = [
+const STEPS: Array<{
+  id: WizardStep;
+  title: string;
+  shortLabel?: string;
+  subtitle: string;
+}> = [
   {
     id: 1,
     title: 'Identificação',
+    shortLabel: 'Identificação',
     subtitle: 'Retrato de época, nome, arquétipo e aparência em campo.',
   },
   {
     id: 2,
     title: 'Atributos',
-    subtitle: 'Distribua exatamente 14 pontos e defina o Atributo-Chave.',
+    shortLabel: 'Atributos',
+    subtitle: 'Distribua 14 pontos e defina o Atributo-Chave.',
   },
   {
     id: 3,
     title: 'Perícias',
+    shortLabel: 'Perícias',
     subtitle: 'Invista até 10 pontos (máximo de 3 por perícia na criação).',
   },
   {
     id: 4,
     title: 'Especialidades & Dons',
+    shortLabel: 'Dons',
     subtitle: 'Selecione talentos respeitando o teto de ⌊(INT + PRE) / 2⌋.',
   },
   {
     id: 5,
     title: 'Equipamento Inicial',
+    shortLabel: 'Equip.',
     subtitle: 'Adquira armas, proteção e suprimentos com o saldo inicial.',
   },
   {
     id: 6,
     title: 'Revisão',
+    shortLabel: 'Revisão',
     subtitle: 'Revise todo o dossiê antes de registrar o agente.',
   },
 ];
@@ -486,11 +495,37 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const currentStepMeta = STEPS[step - 1];
 
   return (
-    <div className="epifania-dark epi-atmos flex min-h-full w-full items-center justify-center p-3 sm:p-5 lg:p-6 text-zinc-100">
-      <div className="mx-auto grid min-h-[680px] w-full max-w-6xl grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-[#0c110f] shadow-[0_28px_80px_-28px_rgba(0,0,0,0.95)] lg:h-[min(840px,calc(100vh-88px))] lg:grid-cols-[360px_1fr]">
-        {/* COLUNA ESQUERDA: Painel de Estado + Stepper Vertical */}
-        <aside className="epifania-scroll hidden min-h-0 flex-col justify-between gap-4 overflow-y-auto border-r border-white/10 bg-gradient-to-b from-[#132a21] via-[#0d1813] to-[#080b0a] p-5 lg:flex">
-          <div className="space-y-4">
+    <div className="epifania-dark epi-atmos flex h-screen max-h-screen w-full items-center justify-center overflow-hidden p-2 lg:p-4 text-zinc-100">
+      <div className="mx-auto flex h-[calc(100vh-2rem)] max-h-[820px] min-h-[600px] w-full max-w-[1280px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0c110f] shadow-[0_28px_80px_-28px_rgba(0,0,0,0.95)]">
+        {/* LINHA 1 — TOP BAR: stepper horizontal de largura total */}
+        <header className="flex h-14 shrink-0 items-center border-b border-white/10 bg-white/[0.02] px-4 lg:px-6">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-stone-100 transition hover:border-[#d99b38]/60 hover:bg-white/20 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 sm:px-3"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Arquivo
+          </button>
+
+          <div className="ml-2 flex min-w-0 flex-1 items-center justify-between gap-2 sm:ml-4 lg:ml-6">
+            <WizardStepper
+              steps={STEPS}
+              current={step}
+              canSelect={(id) => id <= step || stepValidation.valid}
+              onSelect={(id) => goToStep(id as WizardStep)}
+            />
+            <span className="hidden shrink-0 font-mono text-[10px] tabular-nums text-stone-400 xl:inline-flex">
+              {String(step).padStart(2, '0')} / {String(STEPS.length).padStart(2, '0')}
+            </span>
+          </div>
+        </header>
+
+        {/* LINHA 2 — CORPO EM SPLIT-SCREEN */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[280px_1fr] xl:grid-cols-[310px_1fr]">
+        {/* COLUNA ESQUERDA: Painel de Estado do Agente */}
+        <aside className="epifania-scroll hidden min-h-0 flex-col justify-between gap-3 overflow-y-auto border-r border-white/10 bg-gradient-to-b from-[#132a21] via-[#0d1813] to-[#080b0a] p-4 lg:flex">
+          <div className="space-y-3">
             {/* Cabeçalho de Dossiê */}
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -512,7 +547,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </div>
 
             {/* Cartão Vivo do Agente */}
-            <div className="rounded-xl border border-white/10 bg-black/25 p-3.5 backdrop-blur-sm">
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3 backdrop-blur-sm">
               <div className="flex items-center gap-3">
                 {draft.identity.portraitUrl ? (
                   <img
@@ -606,85 +641,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               />
             </div>
 
-            {/* Stepper Vertical das 6 Etapas */}
-            <nav aria-label="Etapas do recrutamento" className="pt-1">
-              <p className="mb-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-stone-400">
-                Roteiro de Criação
-              </p>
-              <ol className="relative space-y-1">
-                {STEPS.map((s, idx) => {
-                  const isActive = s.id === step;
-                  const isCompleted = s.id < step;
-                  const canJump = s.id <= step || stepValidation.valid;
-                  const isLast = idx === STEPS.length - 1;
-
-                  return (
-                    <li key={s.id} className="relative">
-                      {!isLast && (
-                        <span
-                          aria-hidden="true"
-                          className={`absolute left-[15px] top-8 h-[calc(100%-10px)] w-px ${
-                            isCompleted ? 'bg-emerald-500/50' : 'bg-white/10'
-                          }`}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        disabled={!canJump}
-                        onClick={() => canJump && goToStep(s.id)}
-                        aria-current={isActive ? 'step' : undefined}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-left transition ${
-                          isActive
-                            ? 'bg-white/[0.08] ring-1 ring-[#d99b38]/40'
-                            : canJump
-                              ? 'hover:bg-white/[0.05]'
-                              : 'cursor-not-allowed opacity-60'
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold transition ${
-                              isCompleted
-                                ? 'bg-emerald-500 text-[#0b0f0d]'
-                                : isActive
-                                  ? 'bg-[#d99b38] text-[#0b0f0d] ring-4 ring-[#d99b38]/20'
-                                  : 'border border-white/20 bg-white/5 text-stone-300'
-                            }`}
-                          >
-                            {isCompleted ? (
-                              <Check className="h-3.5 w-3.5" />
-                            ) : (
-                              String(s.id).padStart(2, '0')
-                            )}
-                          </span>
-                          <span
-                            className={`truncate text-xs font-semibold ${
-                              isActive
-                                ? 'text-white'
-                                : isCompleted
-                                  ? 'text-emerald-200'
-                                  : 'text-stone-300'
-                            }`}
-                          >
-                            {s.title}
-                          </span>
-                        </div>
-
-                        {isCompleted ? (
-                          <span className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-200">
-                            Concluído
-                          </span>
-                        ) : isActive ? (
-                          <span className="shrink-0 rounded-full border border-[#d99b38]/50 bg-[#d99b38]/15 px-2 py-0.5 font-mono text-[9px] font-semibold text-[#f3cf88]">
-                            Em edição
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </nav>
           </div>
 
           <div className="border-t border-white/10 pt-3 font-mono text-[10px] text-stone-400">
@@ -693,51 +649,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         </aside>
 
         {/* COLUNA DIREITA: Formulário Limpo + Rodapé Fixo */}
-        <main className="flex min-h-0 flex-col bg-[#0c110f]">
-          {/* Stepper Horizontal Responsivo (< lg) */}
-          <div className="shrink-0 space-y-2.5 border-b border-white/10 bg-[#0f1915] px-4 py-3 lg:hidden">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-editorial text-sm font-semibold text-white">
-                {fullName}
+        <main className="flex min-h-0 flex-col overflow-hidden bg-[#0c110f]">
+          {/* Linha enxuta de contexto da etapa */}
+          <div className="shrink-0 px-4 pt-3 lg:px-5">
+            <p
+              className="truncate text-xs text-stone-400"
+              title={currentStepMeta.subtitle}
+            >
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#d99b38]">
+                Etapa {String(step).padStart(2, '0')} de {String(STEPS.length).padStart(2, '0')} ·{' '}
               </span>
-              <span className="font-mono text-[10px] text-[#d99b38]">
-                ATR {usedAttrPoints}/14 • PER {usedSkillPoints}/10 • ${draft.moneyBalance}
-              </span>
-            </div>
-            <WizardStepper
-              steps={STEPS}
-              current={step}
-              canSelect={(id) => id <= step || stepValidation.valid}
-              onSelect={(id) => goToStep(id as WizardStep)}
-            />
+              {currentStepMeta.subtitle}
+            </p>
           </div>
 
-          {/* Cabeçalho Limpo da Etapa Ativa */}
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#d99b38]">
-                Etapa {String(step).padStart(2, '0')} de {String(STEPS.length).padStart(2, '0')}
-              </p>
-              <h1 className="mt-0.5 truncate font-editorial text-2xl font-semibold tracking-tight text-white">
-                {currentStepMeta.title}
-              </h1>
-              <p className="truncate text-xs text-stone-300">
-                {currentStepMeta.subtitle}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={onCancel}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-stone-100 transition hover:border-[#d99b38]/60 hover:bg-white/20 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Voltar ao Arquivo
-            </button>
-          </header>
-
-          {/* Área Central Rolável da Etapa */}
-          <div className="epifania-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {/* Área Central da Etapa (sem scroll na moldura; listas rolam por dentro) */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-2.5 lg:px-5">
             {submitError && (
               <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -748,11 +675,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             <StepTransition
               stepKey={step}
               direction={stepDirection}
-              className="flex min-h-full flex-col"
+              className="flex min-h-0 flex-1 flex-col"
             >
               {/* ETAPA 1 — IDENTIFICAÇÃO */}
               {step === 1 && (
-                <div className="mx-auto w-full max-w-2xl space-y-5">
+                <div className="epifania-scroll mx-auto min-h-0 w-full max-w-2xl flex-1 space-y-3 overflow-y-auto pr-1">
                   {allowNpcFlag && (
                     <NpcSwitch
                       checked={Boolean(draft.isNpc)}
@@ -762,21 +689,21 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     />
                   )}
 
-                  <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                     {/* Retrato */}
-                    <div className="flex shrink-0 flex-col items-center gap-2.5">
+                    <div className="flex shrink-0 flex-col items-center gap-2">
                       {draft.identity.portraitUrl ? (
                         <img
                           src={draft.identity.portraitUrl}
                           alt={fullName}
-                          className={`epi-art h-32 w-28 rounded-xl border border-[#d99b38]/50 bg-[#0b1a14] object-cover shadow-lg ${
+                          className={`epi-art h-28 w-24 rounded-xl border border-[#d99b38]/50 bg-[#0b1a14] object-cover shadow-lg ${
                             draft.identity.portraitFilter === 'bw'
                               ? 'grayscale contrast-125'
                               : 'sepia-[0.75] contrast-110'
                           }`}
                         />
                       ) : (
-                        <div className="flex h-32 w-28 items-center justify-center rounded-xl border border-dashed border-[#d99b38]/45 bg-[#0b1a14] font-editorial text-2xl font-bold text-[#e5c16c]">
+                        <div className="flex h-28 w-24 items-center justify-center rounded-xl border border-dashed border-[#d99b38]/45 bg-[#0b1a14] font-editorial text-2xl font-bold text-[#e5c16c]">
                           {initials}
                         </div>
                       )}
@@ -832,7 +759,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     </div>
 
                     {/* Campos */}
-                    <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label
                           htmlFor="wiz-first-name"
@@ -917,7 +844,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             }))
                           }
                           placeholder="https://..."
-                          className="mt-1.5 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs text-white placeholder:text-stone-500 transition focus:border-[#d99b38] focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-[#d99b38]/25"
+                          className="mt-1 w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-white placeholder:text-stone-500 transition focus:border-[#d99b38] focus:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-[#d99b38]/25"
                         />
                       </div>
 
@@ -930,7 +857,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                         </label>
                         <textarea
                           id="wiz-appearance"
-                          rows={3}
+                          rows={2}
                           value={draft.identity.appearance}
                           onChange={(e) =>
                             setDraft((p) => ({
@@ -945,7 +872,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     </div>
                   </div>
 
-                  <p className="rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3 text-xs text-stone-300">
+                  <p className="rounded-xl border border-white/10 bg-white/[0.025] px-3 py-2 text-[11px] text-stone-300">
                     Traços de personalidade (Orgulho, Fraqueza, Segredo Sombrio e Grande Sonho) podem ser preenchidos opcionalmente depois na aba{' '}
                     <strong className="text-white">Identidade</strong> da ficha principal.
                   </p>
@@ -954,8 +881,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
               {/* ETAPA 2 — ATRIBUTOS (RADAR OCTOGONAL + 14 PONTOS) */}
               {step === 2 && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="epifania-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <p className="text-xs text-stone-300">
                       Escala {campaignConfig.MIN_BASE_ATTRIBUTE}–{campaignConfig.MAX_NORMAL_ATTRIBUTE} nos eixos comuns e até{' '}
                       <strong className="text-[#d99b38]">{campaignConfig.MAX_BASE_ATTRIBUTE}</strong> no Atributo-Chave.
@@ -972,7 +899,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
 
                   {/* Diagrama Octogonal + Vértices */}
-                  <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-2 md:grid-cols-3">
                     <div className="flex items-center justify-center sm:col-span-2 md:col-span-1 md:col-start-2 md:row-start-2">
                       <AttributeRadar
                         attributes={draft.attributes}
@@ -980,6 +907,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                         derived={derived}
                         skills={draft.skills}
                         showModeSwitch
+                        compact
                       />
                     </div>
 
@@ -998,7 +926,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                         <div
                           key={def.key}
                           title={def.description}
-                          className={`rounded-2xl border px-3.5 py-3 transition ${
+                          className={`rounded-xl border px-2.5 py-1.5 transition ${
                             isKey
                               ? 'border-[#d99b38]/65 bg-[#d99b38]/10'
                               : 'border-white/10 bg-white/[0.03] hover:border-white/20'
@@ -1042,25 +970,25 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                             </button>
                           </div>
 
-                          <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2">
+                          <div className="mt-1 flex items-center justify-between border-t border-white/10 pt-1">
                             <span className="font-mono text-[10px] text-stone-400">
                               Escala {campaignConfig.MIN_BASE_ATTRIBUTE}–{maxAllowed}
                             </span>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 disabled={!canDecrease}
                                 onClick={() => handleChangeAttribute(def.key, -1)}
                                 aria-label={`Diminuir ${def.name}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
+                                className="flex h-6 w-6 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                               >
                                 <Minus className="h-3.5 w-3.5" />
                               </button>
 
                               <span
                                 key={value}
-                                className="epi-pulse inline-block w-6 text-center font-mono text-lg font-bold tabular-nums text-white"
+                                className="epi-pulse inline-block w-6 text-center font-mono text-base font-bold tabular-nums text-white"
                               >
                                 {value}
                               </span>
@@ -1070,7 +998,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                                 disabled={!canIncrease}
                                 onClick={() => handleChangeAttribute(def.key, 1)}
                                 aria-label={`Aumentar ${def.name}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#d99b38] font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
+                                className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#d99b38] font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                               </button>
@@ -1082,28 +1010,28 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
 
                   {/* Capacidades Derivadas */}
-                  <div className="grid grid-cols-2 gap-2.5 border-t border-white/10 pt-3 sm:grid-cols-4">
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                      <span className="text-xs text-stone-300">Vida Máx.</span>
-                      <span className="font-mono text-base font-bold text-[#d99b38]">
+                  <div className="grid shrink-0 grid-cols-2 gap-1.5 border-t border-white/10 pt-1.5 sm:grid-cols-4">
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1">
+                      <span className="text-[11px] text-stone-300">Vida Máx.</span>
+                      <span className="font-mono text-sm font-bold text-[#d99b38]">
                         {derived.maxHealth}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                      <span className="text-xs text-stone-300">Sanidade</span>
-                      <span className="font-mono text-base font-bold text-[#d99b38]">
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1">
+                      <span className="text-[11px] text-stone-300">Sanidade</span>
+                      <span className="font-mono text-sm font-bold text-[#d99b38]">
                         {derived.maxSanity}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                      <span className="text-xs text-stone-300">Carga</span>
-                      <span className="font-mono text-base font-bold text-[#d99b38]">
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1">
+                      <span className="text-[11px] text-stone-300">Carga</span>
+                      <span className="font-mono text-sm font-bold text-[#d99b38]">
                         {maxWeight}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                      <span className="text-xs text-stone-300">Teto Dons</span>
-                      <span className="font-mono text-base font-bold text-[#d99b38]">
+                    <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1">
+                      <span className="text-[11px] text-stone-300">Teto Dons</span>
+                      <span className="font-mono text-sm font-bold text-[#d99b38]">
                         {maxTalentsLimit}
                       </span>
                     </div>
@@ -1113,8 +1041,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
               {/* ETAPA 3 — PERÍCIAS */}
               {step === 3 && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-stone-300">
                       15 perícias oficiais • máximo de 3 pontos por perícia na criação.
                     </p>
@@ -1129,7 +1057,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     </span>
                   </div>
 
-                  <div className="epi-stagger grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="epi-stagger epifania-scroll grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                     {SKILL_DEFINITIONS.map((sk) => {
                       const level = draft.skills[sk.id] ?? 0;
                       const attrVal = draft.attributes[sk.attribute];
@@ -1200,8 +1128,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
               {/* ETAPA 4 — ESPECIALIDADES & DONS */}
               {step === 4 && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     <div className="relative">
                       <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-stone-400" />
                       <input
@@ -1238,7 +1166,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
 
                   {draft.talents.length > 0 && (
-                    <div className="rounded-xl border border-[#d99b38]/35 bg-[#d99b38]/10 p-3">
+                    <div className="shrink-0 rounded-xl border border-[#d99b38]/35 bg-[#d99b38]/10 p-2.5">
                       <div className="mb-2 flex items-center justify-between text-xs font-semibold text-white">
                         <span>Selecionadas ({draft.talents.length}/{maxTalentsLimit})</span>
                       </div>
@@ -1263,7 +1191,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     </div>
                   )}
 
-                  <div className="epi-stagger grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="epi-stagger epifania-scroll grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                     {filteredAbilities.map((ab) => {
                       const countOwned = draft.talents.filter(
                         (t) => t.catalogId === ab.id || t.name === ab.name
@@ -1299,8 +1227,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
               {/* ETAPA 5 — EQUIPAMENTO INICIAL */}
               {step === 5 && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="relative">
                         <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-stone-400" />
@@ -1345,7 +1273,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   </div>
 
                   {draft.inventory.length > 0 && (
-                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                    <div className="shrink-0 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
                       <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-300">
                         Mochila Inicial
                       </p>
@@ -1374,7 +1302,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     </div>
                   )}
 
-                  <div className="epi-stagger grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="epi-stagger epifania-scroll grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                     {filteredItems.map((item) => {
                       const canAfford = draft.moneyBalance >= item.price;
                       const ownedQty =
@@ -1404,8 +1332,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
               {/* ETAPA 6 — REVISÃO */}
               {step === 6 && (
-                <div className="epi-stagger space-y-4">
-                  <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                <div className="epi-stagger epifania-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+                  <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="flex min-w-0 items-center gap-4">
                         {draft.identity.portraitUrl ? (
@@ -1584,7 +1512,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
 
           {/* Rodapé Fixo Alinhado à Margem do Formulário */}
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#090d0b] px-6 py-4">
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#090d0b] px-4 py-2.5">
             <div className="min-w-0 text-xs">
               {!stepValidation.valid && stepValidation.reason ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-300">
@@ -1606,7 +1534,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   type="button"
                   data-hud-click="tab"
                   onClick={goPrev}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Anterior
@@ -1620,7 +1548,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   onClick={() => void handleSaveDraft()}
                   disabled={isSubmitting}
                   title="Guardar rascunho local do agente"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                 >
                   <Save className="h-3.5 w-3.5 text-[#d99b38]" />
                   {draftSaved ? 'Rascunho guardado' : 'Guardar rascunho'}
@@ -1633,7 +1561,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   data-hud-click="tab"
                   disabled={!stepValidation.valid}
                   onClick={goNext}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#d99b38] px-5 py-2 text-xs font-semibold text-[#0b0f0d] shadow-[0_10px_24px_-12px_rgba(217,155,56,0.8)] transition hover:bg-[#e5a93c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/60 disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#d99b38] px-5 py-2 text-xs font-semibold text-[#0b0f0d] shadow-[0_10px_24px_-12px_rgba(217,155,56,0.8)] transition hover:bg-[#e5a93c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/60 disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                 >
                   Próxima etapa
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -1647,7 +1575,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                     usedAttrPoints !== campaignConfig.STARTING_ATTRIBUTE_POINTS
                   }
                   onClick={handleFinish}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#d99b38] px-5 py-2 text-xs font-semibold text-[#0b0f0d] shadow-[0_10px_24px_-12px_rgba(217,155,56,0.8)] transition hover:bg-[#e5a93c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/60 disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#d99b38] px-5 py-2 text-xs font-semibold text-[#0b0f0d] shadow-[0_10px_24px_-12px_rgba(217,155,56,0.8)] transition hover:bg-[#e5a93c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/60 disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"
                 >
                   {isSubmitting ? (
                     <>
@@ -1665,6 +1593,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             </div>
           </footer>
         </main>
+        </div>
       </div>
     </div>
   );

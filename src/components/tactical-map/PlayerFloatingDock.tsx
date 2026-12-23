@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   Dices,
+  FolderOpen,
   IdCard,
+  Map as MapIcon,
   Package,
 } from 'lucide-react';
 import type {
@@ -38,16 +40,30 @@ interface PlayerFloatingDockProps {
   onRemoveItem: (itemId: string) => void;
   /** Usa uma unidade do item (consumo rápido). */
   onAdjustQuantity: (item: EquipmentItem, delta: number) => void;
+  /** Página atual: mapa ou quadro de evidências. */
+  activeView?: 'map' | 'evidence';
+  /** Navega para o Mapa Tático da campanha. */
+  onOpenMap?: () => void;
+  /** Navega para o Quadro de Evidências da campanha. */
+  onOpenEvidence?: () => void;
 }
 
-type DockItemId = 'ficha' | 'rolagem' | 'inventario' | 'anotacoes';
+type DockItemId =
+  | 'mapa'
+  | 'evidencias'
+  | 'ficha'
+  | 'rolagem'
+  | 'inventario'
+  | 'anotacoes';
 
 const DOCK_ITEMS: Array<{
   id: DockItemId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'ficha', label: 'Ficha', icon: IdCard },
+  { id: 'mapa', label: 'Mapa', icon: MapIcon },
+  { id: 'evidencias', label: 'Evidências', icon: FolderOpen },
+  { id: 'ficha', label: 'Dossiê / Ficha', icon: IdCard },
   { id: 'rolagem', label: 'Rolagem', icon: Dices },
   { id: 'inventario', label: 'Inventário', icon: Package },
   { id: 'anotacoes', label: 'Anotações', icon: BookOpen },
@@ -76,6 +92,9 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   onToggleEquipped,
   onRemoveItem,
   onAdjustQuantity,
+  activeView = 'map',
+  onOpenMap,
+  onOpenEvidence,
 }) => {
   const [bookOpen, setBookOpen] = useState(false);
   const [bookmark, setBookmark] =
@@ -103,6 +122,20 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   };
 
   const handleDockClick = (id: DockItemId) => {
+    if (id === 'mapa') {
+      setBookOpen(false);
+      setDiceOpen(false);
+      setRollRequest(null);
+      onOpenMap?.();
+      return;
+    }
+    if (id === 'evidencias') {
+      setBookOpen(false);
+      setDiceOpen(false);
+      setRollRequest(null);
+      onOpenEvidence?.();
+      return;
+    }
     if (id === 'rolagem') {
       openDiceTray();
       return;
@@ -125,12 +158,18 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
       >
         {/* Dock Vertical Flutuante na borda direita, centralizada */}
         <nav
-          aria-label="Menu rápido do jogador no mapa"
-          className="epi-popover pointer-events-auto flex flex-col items-stretch gap-1.5 rounded-2xl border border-white/12 bg-[#0d1512]/85 p-1.5 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.95)] backdrop-blur-md"
+          aria-label="Menu rápido do jogador"
+          className="epi-popover pointer-events-auto flex flex-col items-stretch gap-1.5 rounded-xl border border-white/12 bg-[#0d1512]/85 p-1.5 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.95)] backdrop-blur-md"
         >
           {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isOpen = activeItem === item.id;
+            const modalOpen = bookOpen || diceOpen;
+            const isOpen =
+              item.id === 'mapa'
+                ? !modalOpen && activeView === 'map'
+                : item.id === 'evidencias'
+                  ? !modalOpen && activeView === 'evidence'
+                  : activeItem === item.id;
             return (
               <button
                 key={item.id}
@@ -140,7 +179,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
                 aria-label={item.label}
                 data-hud="hover"
                 data-hud-click="click"
-                className={`group relative flex flex-col items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-[10px] font-semibold leading-tight transition ${
+                className={`group relative flex flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-semibold leading-tight transition ${
                   isOpen
                     ? 'bg-[#d99b38] text-[#0b0f0d] shadow-[0_8px_20px_-10px_rgba(217,155,56,0.9)]'
                     : 'text-stone-200 hover:bg-white/10 hover:text-white'
@@ -151,7 +190,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
                     isOpen ? 'text-[#0b0f0d]' : 'text-[#d99b38]'
                   }`}
                 />
-                <span className="max-w-[56px] truncate">{item.label}</span>
+                <span className="max-w-[68px] truncate">{item.label}</span>
 
                 {/* Tooltip abrindo à esquerda no hover */}
                 <span

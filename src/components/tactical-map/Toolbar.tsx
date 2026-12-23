@@ -124,14 +124,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   if (collapsed) {
     return (
       <div
-        className="pointer-events-none absolute left-4 top-4 z-30 select-none"
+        className="pointer-events-none select-none"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={() => setCollapsed(false)}
           title="Mostrar ferramentas do Mestre"
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-zinc-100 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-100 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
         >
           <PanelLeftOpen className="h-4 w-4 text-amber-400" />
           Ferramentas
@@ -142,11 +142,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   return (
     <div
-      className="pointer-events-none absolute left-4 top-4 z-30 flex max-w-[calc(100%-2rem)] flex-col items-start gap-2 select-none"
+      className="pointer-events-none flex max-w-[calc(100vw-24px)] select-none flex-col-reverse items-center gap-1.5"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {/* Barra Principal Flutuante (retrátil) */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 p-1.5 text-zinc-100 shadow-2xl backdrop-blur-md">
+      {/* Barra Principal (linha de baixo do dock; submenus abrem para cima) */}
+      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-white/10 bg-zinc-900/90 p-1 text-zinc-100 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={() => setCollapsed(true)}
@@ -186,9 +186,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={() => bgInputRef.current?.click()}
             title="Carregar imagem de fundo (PNG/JPG/WebP)"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-800 px-2.5 py-2 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-2 py-1.5 text-[11px] font-medium text-zinc-100 transition hover:bg-zinc-700"
           >
-            <ImagePlus className="h-4 w-4 text-amber-400" />
+            <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
             <span className="hidden sm:inline">Mapa</span>
           </button>
 
@@ -196,9 +196,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={() => tokensInputRef.current?.click()}
             title="Adicionar tokens PNG no centro da tela (ou arraste PNGs direto para o mapa)"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-800 px-2.5 py-2 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-2 py-1.5 text-[11px] font-medium text-zinc-100 transition hover:bg-zinc-700"
           >
-            <Users className="h-4 w-4 text-emerald-400" />
+            <Users className="h-3.5 w-3.5 text-emerald-400" />
             <span className="hidden sm:inline">Tokens</span>
           </button>
         </div>
@@ -214,16 +214,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 onClick={() => onSelectTool(tool.id)}
                 title={`${tool.label} (${tool.shortcut})`}
-                className={`relative inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                className={`relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
                   active
                     ? 'bg-amber-500 text-zinc-950 shadow-sm'
                     : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">{tool.shortLabel}</span>
                 <span
-                  className={`rounded px-1 font-mono text-[9px] font-bold ${
+                  className={`hidden rounded px-1 font-mono text-[8px] font-bold 2xl:inline ${
                     active
                       ? 'bg-zinc-950/20 text-zinc-950'
                       : 'bg-zinc-800 text-zinc-400'
@@ -242,7 +242,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={onToggleSnap}
             title="Alinhar automaticamente ao grid (Snap to Grid)"
-            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
               snapToGrid
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
@@ -256,7 +256,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={onToggleGridSettings}
             title="Configurações do Grid e Escala"
-            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
               gridSettingsOpen
                 ? 'bg-zinc-700 text-white ring-1 ring-zinc-500'
                 : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'
@@ -270,9 +270,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={onResetView}
             title="Centralizar e ajustar zoom do mapa (Resetar Visualização)"
-            className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
           >
-            <Maximize2 className="h-4 w-4" />
+            <Maximize2 className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">Resetar</span>
           </button>
         </div>
@@ -280,7 +280,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       {/* Submenu Rápido: Desenho Livre */}
       {activeTool === 'draw' && (
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
           {/* Cores */}
           <div className="flex items-center gap-1.5">
             {DRAW_COLOR_PRESETS.map((preset) => (
@@ -397,7 +397,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       {/* Submenu Rápido: Ferramenta de Texto */}
       {(activeTool === 'text' || hasSelectedText) && (
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
           <div className="flex items-center gap-1">
             {TEXT_COLOR_PRESETS.map((preset) => (
               <button
@@ -492,7 +492,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       {/* Submenu Rápido de Fog of War */}
       {activeTool === 'fog' && (
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
           <div className="flex items-center gap-1 rounded-xl bg-zinc-950/70 p-1">
             <button
               type="button"

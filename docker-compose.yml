@@ -17,6 +17,30 @@ services:
       timeout: 5s
       retries: 5
 
+  # API opcional em container (perfil "api") com uploads persistentes.
+  # Uso: docker compose --profile api up -d  (depois de npm --prefix server run build)
+  api:
+    image: node:20-alpine
+    container_name: epifania_api
+    restart: unless-stopped
+    profiles: ['api']
+    working_dir: /app/server
+    command: sh -c "npm run start"
+    environment:
+      DATABASE_URL: 'postgresql://epifania:epifania_password@postgres:5432/epifania_db?schema=public'
+      PORT: '3001'
+      MASTER_PASSWORD: 'troque-esta-senha-do-mestre'
+      ADMIN_SESSION_SECRET: 'troque-este-segredo-longo-e-aleatorio'
+      UPLOADS_DIR: '/app/uploads'
+    ports:
+      - '3001:3001'
+    volumes:
+      - .:/app
+      - ./uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   epifania_pgdata:
 
@@ -27,3 +51,4 @@ x-api-env: &api-env
   PORT: '3001'
   MASTER_PASSWORD: 'troque-esta-senha-do-mestre'
   ADMIN_SESSION_SECRET: 'troque-este-segredo-longo-e-aleatorio'
+  UPLOADS_DIR: '/app/uploads'

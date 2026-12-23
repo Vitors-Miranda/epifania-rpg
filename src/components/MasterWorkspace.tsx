@@ -1,20 +1,19 @@
 import React from 'react';
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronRight,
   Crown,
   Database,
+  FolderOpen,
   Gift,
   Map as MapIcon,
-  NotebookPen,
   Users,
 } from 'lucide-react';
 import { SendGrantModal, type GrantTarget } from './SendGrantModal';
+import { AudioMixer } from './AudioMixer';
 import type { EquipmentItem } from '../types/character';
 import type { SendGrantRequest } from '../types/campaign';
 
-export type MasterSection = 'characters' | 'map';
+export type MasterSection = 'characters' | 'map' | 'evidence';
 
 interface MasterWorkspaceProps {
   campaignName: string;
@@ -33,10 +32,12 @@ interface MasterWorkspaceProps {
   /** Pendências ainda abertas (badge do botão Enviar Recompensa). */
   pendingGrantsCount?: number;
   onSendGrants?: (body: SendGrantRequest) => Promise<void>;
-  /** Conteúdo da aba de anotações secretas do Mestre (drawer flutuante no mapa). */
-  notesPanel?: React.ReactNode;
-  /** Overlay extra no canto superior esquerdo do mapa (ex.: pré-visualizar + avatares). */
+  /** Overlay extra no canto superior esquerdo (ex.: pré-visualizar + avatares). */
   mapOverlay?: React.ReactNode;
+  /** Renderiza o mapa em tela cheia (o menu do Mestre fica fixo no topo, desacoplado). */
+  renderMap?: () => React.ReactNode;
+  /** Renderiza o Quadro de Evidências em tela cheia (o menu do Mestre fica fixo no topo). */
+  renderEvidence?: () => React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -62,15 +63,14 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
   catalogItems = [],
   pendingGrantsCount = 0,
   onSendGrants,
-  notesPanel,
   mapOverlay,
+  renderMap,
+  renderEvidence,
   children,
 }) => {
   const [grantModalOpen, setGrantModalOpen] = React.useState(false);
   const [grantSubmitting, setGrantSubmitting] = React.useState(false);
   const [grantError, setGrantError] = React.useState<string | null>(null);
-  const [controlsOpen, setControlsOpen] = React.useState(true);
-  const [notesOpen, setNotesOpen] = React.useState(false);
 
   const handleSubmitGrants = async (body: SendGrantRequest) => {
     if (!onSendGrants) return;
@@ -127,148 +127,132 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
   /* ---------------------------------------------------------------------- */
   /*  MAPA TÁTICO: full-bleed (100vw x 100vh), sem navbar no topo           */
   /* ---------------------------------------------------------------------- */
-  if (section === 'map') {
+  if (section === 'map' || section === 'evidence') {
+    /* Barra horizontal do Mestre: fixa no topo, centralizada, fora das toolbars. */
+    const masterBar = (
+      <div
+        className="epifania-no-scrollbar pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-white/10 bg-zinc-900/90 p-1 text-[11px] text-zinc-100 shadow-2xl backdrop-blur-md"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onReturnToLobby}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-200 transition hover:bg-white/[0.08]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Painel do Mestre
+        </button>
+
+        <span aria-hidden className="h-5 w-px shrink-0 bg-white/10" />
+
+        <span className="flex shrink-0 items-center gap-1.5 px-2 font-editorial text-xs font-semibold text-white">
+          <Crown className="h-3.5 w-3.5 shrink-0 text-brass-400" />
+          <span className="max-w-[180px] truncate">{campaignName}</span>
+          {campaignCode && (
+            <span className="font-mono text-[10px] font-normal text-brass-400/80">
+              • {campaignCode}
+            </span>
+          )}
+        </span>
+
+        <span aria-hidden className="h-5 w-px shrink-0 bg-white/10" />
+
+        <button
+          type="button"
+          onClick={() => onSectionChange('map')}
+          aria-current={section === 'map' ? 'page' : undefined}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+            section === 'map'
+              ? 'bg-brass-500/25 text-brass-100'
+              : 'text-zinc-200 hover:bg-white/[0.08]'
+          }`}
+        >
+          <MapIcon className="h-3.5 w-3.5 text-brass-400" />
+          Mapa Tático
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSectionChange('evidence')}
+          aria-current={section === 'evidence' ? 'page' : undefined}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+            section === 'evidence'
+              ? 'bg-brass-500/25 text-brass-100'
+              : 'text-zinc-200 hover:bg-white/[0.08]'
+          }`}
+        >
+          <FolderOpen className="h-3.5 w-3.5 text-brass-400" />
+          Evidências
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSectionChange('characters')}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-200 transition hover:bg-white/[0.08]"
+        >
+          <Users className="h-3.5 w-3.5 text-brass-400" />
+          Personagens ({charactersCount})
+        </button>
+
+        {onSendGrants && (
+          <button
+            type="button"
+            onClick={() => {
+              setGrantError(null);
+              setGrantModalOpen(true);
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-brass-200 transition hover:bg-brass-500/15"
+          >
+            <Gift className="h-3.5 w-3.5 text-brass-400" />
+            Enviar Recompensa
+            {pendingGrantsCount > 0 && (
+              <span className="rounded-md bg-brass-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-argus-950">
+                {pendingGrantsCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        <AudioMixer variant="compact" className="border-white/10 bg-white/[0.04]" />
+
+        <span aria-hidden className="h-5 w-px shrink-0 bg-white/10" />
+
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-wider ${
+            apiError ? 'text-amber-300' : 'text-zinc-400'
+          }`}
+          title={
+            apiError
+              ? `PostgreSQL offline${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
+              : `PostgreSQL conectado${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
+          }
+        >
+          <Database className="h-3 w-3" />
+          {apiError ? 'PostgreSQL offline' : 'PostgreSQL'}
+        </span>
+      </div>
+    );
+
     return (
       <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-zinc-950 text-zinc-100">
         <div className="relative min-h-0 w-full flex-1 overflow-hidden">
-          {children}
+          {section === 'map'
+            ? renderMap
+              ? renderMap()
+              : children
+            : renderEvidence
+              ? renderEvidence()
+              : children}
+        </div>
+
+        {/* Menu do Mestre grudado na borda superior, centralizado */}
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-50 flex justify-center px-3">
+          {masterBar}
         </div>
 
         {mapOverlay && (
-          <div className="pointer-events-none absolute left-4 top-4 z-40 flex flex-col items-start gap-2">
+          <div className="pointer-events-none absolute left-4 top-16 z-40 flex flex-col items-start gap-2">
             {mapOverlay}
-          </div>
-        )}
-
-        {/* Painel flutuante e retrátil da mesa */}
-        <div
-          className="pointer-events-none absolute right-4 top-4 z-40 flex flex-col items-end gap-2"
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {!controlsOpen ? (
-            <button
-              type="button"
-              onClick={() => setControlsOpen(true)}
-              title="Abrir ferramentas da mesa"
-              className="epi-popover pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-brass-500/40 bg-zinc-900/95 px-3.5 py-2 text-xs font-semibold text-brass-200 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
-            >
-              <Crown className="h-4 w-4 text-brass-400" />
-              <span>Mesa do Mestre</span>
-              <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
-            </button>
-          ) : (
-            <div className="epi-popover pointer-events-auto w-[218px] overflow-hidden rounded-2xl border border-brass-500/30 bg-zinc-900/95 shadow-2xl backdrop-blur-md">
-              <div className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-2">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-brass-400/30 bg-brass-500/10 text-brass-400">
-                  <Crown className="h-3.5 w-3.5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-[9px] uppercase tracking-[0.16em] text-brass-400/85">
-                    Mesa {campaignCode ? `• ${campaignCode}` : ''}
-                  </p>
-                  <p className="truncate font-editorial text-xs font-semibold text-white">
-                    {campaignName}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setControlsOpen(false)}
-                  title="Recolher ferramentas da mesa"
-                  aria-label="Recolher ferramentas da mesa"
-                  className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-1 p-1.5">
-                <button
-                  type="button"
-                  onClick={() => onSectionChange('characters')}
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.06]"
-                >
-                  <Users className="h-4 w-4 text-brass-400" />
-                  <span className="flex-1">Personagens</span>
-                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
-                    {charactersCount}
-                  </span>
-                </button>
-
-                {onSendGrants && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGrantError(null);
-                      setGrantModalOpen(true);
-                    }}
-                    className="relative flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-brass-200 transition hover:bg-brass-500/15"
-                  >
-                    <Gift className="h-4 w-4 text-brass-400" />
-                    <span className="flex-1">Enviar Recompensa</span>
-                    {pendingGrantsCount > 0 && (
-                      <span className="rounded-full bg-brass-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-argus-950">
-                        {pendingGrantsCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {notesPanel && (
-                  <button
-                    type="button"
-                    onClick={() => setNotesOpen((v) => !v)}
-                    className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
-                      notesOpen
-                        ? 'bg-white/[0.08] text-white'
-                        : 'text-zinc-200 hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <NotebookPen className="h-4 w-4 text-brass-400" />
-                    <span className="flex-1">Anotações do Mestre</span>
-                  </button>
-                )}
-
-                <div className="mx-1 my-1 flex items-center gap-1.5 px-1 font-mono text-[9px] uppercase tracking-wider text-zinc-500">
-                  <Database className="h-3 w-3" />
-                  {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
-                  {typeof npcsCount === 'number' && npcsCount > 0
-                    ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}`
-                    : ''}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onReturnToLobby}
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.06]"
-                >
-                  <ArrowLeft className="h-4 w-4 text-zinc-400" />
-                  Painel do Mestre
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Drawer flutuante de anotações secretas */}
-        {notesPanel && notesOpen && (
-          <div
-            className="epifania-scroll epi-drawer-in absolute bottom-4 right-4 z-40 max-h-[62vh] w-[min(430px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-white/10 bg-[#0d1210]/97 p-4 text-zinc-100 shadow-2xl backdrop-blur-md"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-brass-400">
-                <NotebookPen className="h-3.5 w-3.5" />
-                Anotações do Mestre
-              </p>
-              <button
-                type="button"
-                onClick={() => setNotesOpen(false)}
-                className="rounded-lg border border-white/10 px-2 py-1 text-[10px] font-semibold text-zinc-300 transition hover:bg-white/10"
-              >
-                Fechar
-              </button>
-            </div>
-            {notesPanel}
           </div>
         )}
 
@@ -322,9 +306,15 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
               charactersCount
             )}
             {navButton('map', 'Mapa Tático', <MapIcon className="h-4 w-4" />)}
+            {navButton(
+              'evidence',
+              'Evidências',
+              <FolderOpen className="h-4 w-4" />
+            )}
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <AudioMixer variant="compact" />
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium sm:inline-flex ${
                 apiError

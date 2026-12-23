@@ -14,6 +14,18 @@ import type {
   EquipmentItem,
 } from '../types/character';
 import type { TacticalMapState } from '../components/tactical-map/types';
+import type {
+  MusicCategory,
+  MusicTrackInfo,
+  SystemAudioState,
+} from '../types/audio';
+import type {
+  EvidenceBoardData,
+  EvidenceDocument,
+  EvidenceEdge,
+  EvidenceNode,
+  EvidenceNodeKind,
+} from '../types/evidence';
 import {
   getClientId,
   getGmToken,
@@ -636,6 +648,7 @@ export interface CampaignStreamHandlers {
     grantId?: string;
     campaignCharacterIds?: string[];
   }) => void;
+  onEvidenceUpdated?: (payload: { type?: string }) => void;
 }
 
 export function subscribeToCampaignEvents(
@@ -689,6 +702,15 @@ export function subscribeToCampaignEvents(
     }
   });
 
+  source.addEventListener('evidence_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as { type?: string };
+      handlers.onEvidenceUpdated?.(parsed);
+    } catch {
+      handlers.onEvidenceUpdated?.({});
+    }
+  });
+
   source.addEventListener('gm_updated', (ev) => {
     try {
       const parsed = JSON.parse((ev as MessageEvent).data) as {
@@ -728,4 +750,280 @@ export function subscribeToCampaignEvents(
   return () => {
     source.close();
   };
+}
+
+// ============================================================================
+// QUADRO DE EVIDÊNCIAS + ACERVO DE DOCUMENTOS
+// ============================================================================
+function evidenceHeaders(): Record<string, string> {
+  const token = getSessionToken();
+  return {
+    'x-session-token': token,
+    'x-session-id': token,
+    'x-client-id': getClientId(),
+  };
+}
+
+async function readApiError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: string };
+    if (body?.error) return body.error;
+  } catch {
+    // ignore
+  }
+  return `Erro na requisição (${response.status})`;
+}
+
+export async function fetchEvidenceBoard(
+  campaignId: string
+): Promise<EvidenceBoardData> {
+  return requestJson<EvidenceBoardData>(
+    `/campaigns/${campaignId}/evidence/board`
+  );
+}
+
+export interface EvidenceUploadInput {
+  title: string;
+  description?: string;
+  textContent?: string;
+  isRevealed: boolean;
+  addToBoard?: boolean;
+  x?: number;
+  y?: number;
+  file?: File | null;
+}
+
+export async function uploadEvidenceDocument(
+  campaignId: string,
+  input: EvidenceUploadInput
+): Promise<{ document: EvidenceDocument; node: EvidenceNode | null }> {
+  const form = new FormData();
+  form.append('title', input.title);
+  if (input.description) form.append('description', input.description);
+  if (input.textContent) form.append('textContent', input.textContent);
+  form.append('isRevealed', input.isRevealed ? 'true' : 'false');
+  form.append('addToBoard', input.addToBoard === false ? 'false' : 'true');
+  if (typeof input.x === 'number') form.append('x', String(input.x));
+  if (typeof input.y === 'number') form.append('y', String(input.y));
+  if (input.file) form.append('file', input.file);
+
+  const response = await fetch(
+    `${API_BASE}/campaigns/${campaignId}/evidence/documents`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: evidenceHeaders(),
+      body: form,
+    }
+  );
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as {
+    document: EvidenceDocument;
+    node: EvidenceNode | null;
+  };
+}
+
+export async function updateEvidenceDocument(
+  campaignId: string,
+  docId: string,
+  patch: {
+    title?: string;
+    description?: string;
+    textContent?: string;
+    isRevealed?: boolean;
+  }
+): Promise<{ document: EvidenceDocument }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/documents/${docId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteEvidenceDocument(
+  campaignId: string,
+  docId: string
+): Promise<void> {
+  await requestJson(`/campaigns/${campaignId}/evidence/documents/${docId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createEvidenceNode(
+  campaignId: string,
+  input: {
+    kind: EvidenceNodeKind;
+    title?: string;
+    content?: string;
+    documentId?: string;
+    x?: number;
+    y?: number;
+    color?: string;
+  }
+): Promise<{ node: EvidenceNode }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/nodes`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateEvidenceNode(
+  campaignId: string,
+  nodeId: string,
+  patch: {
+    x?: number;
+    y?: number;
+    rotation?: number;
+    zIndex?: number;
+    color?: string;
+    title?: string;
+    content?: string;
+    isLocked?: boolean;
+  }
+): Promise<{ node: EvidenceNode }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/nodes/${nodeId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteEvidenceNode(
+  campaignId: string,
+  nodeId: string
+): Promise<void> {
+  await requestJson(`/campaigns/${campaignId}/evidence/nodes/${nodeId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createEvidenceEdge(
+  campaignId: string,
+  input: { sourceNodeId: string; targetNodeId: string; label?: string; color?: string }
+): Promise<{ edge: EvidenceEdge }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/edges`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateEvidenceEdge(
+  campaignId: string,
+  edgeId: string,
+  patch: { label?: string; color?: string }
+): Promise<{ edge: EvidenceEdge }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/edges/${edgeId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteEvidenceEdge(
+  campaignId: string,
+  edgeId: string
+): Promise<void> {
+  await requestJson(`/campaigns/${campaignId}/evidence/edges/${edgeId}`, {
+    method: 'DELETE',
+  });
+}
+
+// ============================================================================
+// SISTEMA DE ÁUDIO / MÚSICAS DO MESTRE
+// ============================================================================
+
+export async function fetchAudioState(): Promise<SystemAudioState> {
+  const response = await fetch(`${API_BASE}/audio/state`, {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as SystemAudioState;
+}
+
+export async function fetchMusicTracks(): Promise<MusicTrackInfo[]> {
+  const response = await fetch(`${API_BASE}/audio/tracks`, {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  const body = (await response.json()) as { tracks: MusicTrackInfo[] };
+  return body.tracks;
+}
+
+export interface MusicUploadMeta {
+  title?: string;
+  category?: MusicCategory;
+  durationSec?: number | null;
+}
+
+export async function uploadMusicTracks(
+  files: File[],
+  meta: MusicUploadMeta[]
+): Promise<MusicTrackInfo[]> {
+  const form = new FormData();
+  files.forEach((file) => form.append('files', file));
+  form.append('meta', JSON.stringify(meta));
+  const response = await fetch(`${API_BASE}/audio/tracks`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: evidenceHeaders(),
+    body: form,
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  const body = (await response.json()) as { tracks: MusicTrackInfo[] };
+  return body.tracks;
+}
+
+export async function updateMusicTrack(
+  trackId: string,
+  patch: { title?: string; category?: MusicCategory }
+): Promise<MusicTrackInfo> {
+  const response = await fetch(`${API_BASE}/audio/tracks/${trackId}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { ...evidenceHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  const body = (await response.json()) as { track: MusicTrackInfo };
+  return body.track;
+}
+
+export async function reorderMusicTracks(
+  orderedIds: string[]
+): Promise<MusicTrackInfo[]> {
+  const response = await fetch(`${API_BASE}/audio/tracks/reorder`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { ...evidenceHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderedIds }),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  const body = (await response.json()) as { tracks: MusicTrackInfo[] };
+  return body.tracks;
+}
+
+export async function deleteMusicTrack(
+  trackId: string
+): Promise<{ state: SystemAudioState }> {
+  const response = await fetch(`${API_BASE}/audio/tracks/${trackId}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: evidenceHeaders(),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as { state: SystemAudioState };
+}
+
+export async function updateAudioState(patch: {
+  activeMode?: 'DEFAULT' | 'TRACK' | 'NONE';
+  activeTrackId?: string | null;
+  tableVolume?: number;
+}): Promise<SystemAudioState> {
+  const response = await fetch(`${API_BASE}/audio/state`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { ...evidenceHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as SystemAudioState;
 }

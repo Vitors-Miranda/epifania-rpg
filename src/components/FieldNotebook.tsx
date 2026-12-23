@@ -4,7 +4,6 @@ import {
   Check,
   Clock,
   HelpCircle,
-  LayoutGrid,
   Loader2,
   MapPin,
   Maximize2,
@@ -267,17 +266,6 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
           <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[9px] font-semibold">
             {statusNode}
           </span>
-
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            title="Quadro de Evidências (em breve)"
-            className="inline-flex shrink-0 cursor-not-allowed items-center gap-1 rounded-md border border-brass-500/25 bg-argus-800/50 px-1.5 py-0.5 font-mono text-[8px] font-semibold text-parchment-200/50"
-          >
-            <LayoutGrid className="h-2.5 w-2.5" />
-            Quadro de Evidências (em breve)
-          </button>
         </div>
       </div>
       )}

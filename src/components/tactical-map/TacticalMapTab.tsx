@@ -8,12 +8,15 @@ import type { MapEngine } from './useMapEngine';
 interface TacticalMapTabProps {
   engine: MapEngine;
   isReadOnly?: boolean;
+  /** Linha inferior do dock central (ex.: menu horizontal do Mestre). */
+  bottomBar?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
   engine,
   isReadOnly = false,
+  bottomBar,
   children,
 }) => {
   const [gridSettingsOpen, setGridSettingsOpen] = useState(false);
@@ -30,8 +33,33 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
     >
       <MapCanvas engine={engine} isReadOnly={isReadOnly} />
 
-      {!isReadOnly && (
-        <Toolbar
+      {/* Dock inferior centralizado: popovers (para cima), ferramentas e menu do Mestre */}
+      <div className="pointer-events-none fixed bottom-3 left-1/2 z-30 flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-2">
+        {!isReadOnly && selectedToken && (
+          <TokenControls
+            token={selectedToken}
+            onChangeSize={(sizeInCells) =>
+              engine.updateSelectedToken({ sizeInCells })
+            }
+            onChangeRotation={(rotation) =>
+              engine.updateSelectedToken({ rotation })
+            }
+            onDuplicate={engine.duplicateSelectedToken}
+            onDelete={engine.deleteSelectedToken}
+            onDeselect={() => engine.selectToken(null)}
+          />
+        )}
+
+        {!isReadOnly && gridSettingsOpen && (
+          <GridSettings
+            grid={state.grid}
+            onUpdateGrid={engine.updateGrid}
+            onClose={() => setGridSettingsOpen(false)}
+          />
+        )}
+
+        {!isReadOnly && (
+          <Toolbar
           activeTool={activeTool}
           onSelectTool={engine.setActiveTool}
           snapToGrid={state.grid.snapToGrid}
@@ -59,33 +87,13 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
           onUploadBackground={(file) => void engine.uploadBackground(file)}
           onUploadTokens={(files) => void engine.addTokensFromFiles(files)}
         />
-      )}
+        )}
 
-      {!isReadOnly && gridSettingsOpen && (
-        <GridSettings
-          grid={state.grid}
-          onUpdateGrid={engine.updateGrid}
-          onClose={() => setGridSettingsOpen(false)}
-        />
-      )}
+        {bottomBar}
+      </div>
 
-      {!isReadOnly && selectedToken && (
-        <TokenControls
-          token={selectedToken}
-          onChangeSize={(sizeInCells) =>
-            engine.updateSelectedToken({ sizeInCells })
-          }
-          onChangeRotation={(rotation) =>
-            engine.updateSelectedToken({ rotation })
-          }
-          onDuplicate={engine.duplicateSelectedToken}
-          onDelete={engine.deleteSelectedToken}
-          onDeselect={() => engine.selectToken(null)}
-        />
-      )}
-
-      {/* Indicador discreto de Zoom e Escala (sempre no canto inferior esquerdo) */}
-      <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 font-mono text-[11px] text-zinc-400 shadow-lg backdrop-blur-md">
+      {/* Indicador discreto de Zoom e Escala (canto inferior esquerdo, fora do dock central) */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/90 px-2.5 py-1 font-mono text-[10px] text-zinc-400 shadow-lg backdrop-blur-md md:flex">
         <span>
           Zoom:{' '}
           <strong className="text-amber-400">
@@ -94,10 +102,6 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
         </span>
         <span className="text-zinc-700">•</span>
         <span>1q = {state.grid.metersPerCell}m</span>
-        <span className="hidden text-zinc-700 md:inline">•</span>
-        <span className="hidden md:inline">
-          {isReadOnly ? 'Arraste para mover câmera' : 'Botão Dir. / Espaço: Mover'}
-        </span>
       </div>
 
       {children}

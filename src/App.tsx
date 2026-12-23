@@ -7,7 +7,6 @@ import { AtributosTab } from './components/AtributosTab';
 import { CharacterHub } from './components/CharacterHub';
 import { GmTablesTab } from './components/GmTablesTab';
 import { InvestigatorPicker } from './components/InvestigatorPicker';
-import { InventarioTab } from './components/InventarioTab';
 import { MasterPanel } from './components/MasterPanel';
 import { OnlineAvatars } from './components/OnlineAvatars';
 import { PendingGrantsModal } from './components/PendingGrantsModal';
@@ -17,10 +16,12 @@ import {
 } from './components/MasterWorkspace';
 import { EquipamentoTab } from './components/EquipamentoTab';
 import { EspecialidadesTab } from './components/EspecialidadesTab';
+import { EvidenceBoardModal } from './components/evidence/EvidenceBoardModal';
 import { FichaTab } from './components/FichaTab';
 import { IdentidadeTab } from './components/IdentidadeTab';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { AppShell, type HomeSection } from './components/AppShell';
+import { AudioMixer } from './components/AudioMixer';
 import { HomeCatalog } from './components/HomeCatalog';
 import { PageTransition } from './components/motion/PageTransition';
 import { SheetDock } from './components/SheetDock';
@@ -28,6 +29,7 @@ import { PlayerFloatingDock } from './components/tactical-map/PlayerFloatingDock
 import { TacticalMapTab } from './components/tactical-map/TacticalMapTab';
 import type { TacticalMapState } from './components/tactical-map/types';
 import { useMapEngine } from './components/tactical-map/useMapEngine';
+import { useHudSound } from './sound/SoundProvider';
 import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
 import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
 import {
@@ -165,14 +167,21 @@ export function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const pathname = location.pathname;
+  const { playClueReveal } = useHudSound();
 
   const pickerMatch = /^\/campanha\/([^/]+)\/personagens\/?$/.exec(pathname);
   const playerMapMatch = /^\/campanha\/([^/]+)\/mapa\/?$/.exec(pathname);
+  const playerEvidenceMatch =
+    /^\/campanha\/([^/]+)\/evidencias\/?$/.exec(pathname);
   const masterCampaignMatch =
-    /^\/mestre\/campanha\/([^/]+)\/(mapa|fichas)\/?$/.exec(pathname);
+    /^\/mestre\/campanha\/([^/]+)\/(mapa|fichas|evidencias)\/?$/.exec(pathname);
   const masterCampaignId = masterCampaignMatch?.[1] ?? null;
   const masterSection: MasterSection =
-    masterCampaignMatch?.[2] === 'mapa' ? 'map' : 'characters';
+    masterCampaignMatch?.[2] === 'mapa'
+      ? 'map'
+      : masterCampaignMatch?.[2] === 'evidencias'
+        ? 'evidence'
+        : 'characters';
   const isPersonagemRoute = /^\/personage(m|ns)\/?$/.test(pathname);
   const isMasterRoot = /^\/mestre\/?$/.test(pathname);
   const isMasterArea = pathname === '/mestre' || pathname.startsWith('/mestre/');
@@ -228,8 +237,6 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTabId>('ficha');
   const [identitySubTab, setIdentitySubTab] =
     useState<IdentitySubTab>('identificacao');
-  const [identityBannerDismissed, setIdentityBannerDismissed] =
-    useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [overloadAlert, setOverloadAlert] = useState<string | null>(null);
 
@@ -262,6 +269,10 @@ export function App() {
     : null;
   const isPickerRoute = Boolean(pickerMatch) && subview === null;
   const isPlayerMapRoute = Boolean(playerMapMatch) && subview === null;
+  const isPlayerEvidenceRoute =
+    Boolean(playerEvidenceMatch) && subview === null;
+  const isPlayerCampaignView =
+    isPlayerMapRoute || isPlayerEvidenceRoute;
 
   const showToast = useCallback(
     (message: string, tone: 'info' | 'success' = 'info') => {
@@ -286,14 +297,49 @@ export function App() {
     }
   }, []);
 
-  const loadGrants = useCallback(async (campaignId: string) => {
-    try {
-      const list = await fetchPendingGrants(campaignId);
-      setPendingGrants(list);
-    } catch {
-      // offline ou sem acesso: mantém a lista atual
-    }
-  }, []);
+  const grantsSnapshotRef = useRef<{
+    campaignId: string | null;
+    hydrated: boolean;
+    ids: Set<string>;
+  }>({ campaignId: null, hydrated: false, ids: new Set() });
+  const grantMemberRef = useRef<{
+    charId: string | null;
+    role: CampaignRole | null;
+  }>({ charId: null, role: null });
+  grantMemberRef.current = {
+    charId: currentMember?.campaignCharacterId ?? null,
+    role: currentMember?.role ?? null,
+  };
+
+  const loadGrants = useCallback(
+    async (campaignId: string) => {
+      try {
+        const list = await fetchPendingGrants(campaignId);
+        const snap = grantsSnapshotRef.current;
+        const pending = list.filter((g) => g.status === 'pending');
+        if (snap.campaignId !== campaignId || !snap.hydrated) {
+          snap.campaignId = campaignId;
+          snap.ids = new Set(pending.map((g) => g.id));
+          snap.hydrated = true;
+        } else {
+          const member = grantMemberRef.current;
+          const newForMe = pending.some(
+            (g) =>
+              g.campaignCharacterId === member.charId &&
+              !snap.ids.has(g.id)
+          );
+          snap.ids = new Set(pending.map((g) => g.id));
+          if (newForMe && member.role === 'PLAYER') {
+            playClueReveal();
+          }
+        }
+        setPendingGrants(list);
+      } catch {
+        // offline ou sem acesso: mantém a lista atual
+      }
+    },
+    [playClueReveal]
+  );
 
   const loadInitialData = useCallback(async () => {
     setIsLoadingCampaigns(true);
@@ -386,9 +432,9 @@ export function App() {
         return;
       }
 
-      // --- Mapa Tático do jogador (read-only) ---
-      if (playerMapMatch) {
-        const id = playerMapMatch[1];
+      // --- Mapa Tático / Quadro de Evidências do jogador ---
+      if (playerMapMatch || playerEvidenceMatch) {
+        const id = (playerMapMatch?.[1] ?? playerEvidenceMatch?.[1]) as string;
         setPageLoading(true);
         setActiveCampaignContext(id);
         try {
@@ -572,6 +618,11 @@ export function App() {
   useEffect(() => {
     setGrantError(null);
     setHiddenGrantIds([]);
+    grantsSnapshotRef.current = {
+      campaignId: activeCampaign?.id ?? null,
+      hydrated: false,
+      ids: new Set(),
+    };
     if (!activeCampaign?.id) {
       setPendingGrants([]);
       return;
@@ -581,7 +632,7 @@ export function App() {
 
   // Auto-save debounced da Ficha (tela de ficha do Mestre ou Mapa do Jogador)
   useEffect(() => {
-    const fichaActive = subview === 'sheet' || isPlayerMapRoute;
+    const fichaActive = subview === 'sheet' || isPlayerCampaignView;
     if (!fichaActive || !sheet.id) return;
 
     if (skipNextAutoSaveRef.current) {
@@ -635,7 +686,7 @@ export function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [sheet, subview, isPlayerMapRoute, showToast, sheetContext, activeCampaign?.id]);
+  }, [sheet, subview, isPlayerCampaignView, showToast, sheetContext, activeCampaign?.id]);
 
   // Auto-save debounced do Mapa Tático (exclusivo do Mestre em /mestre/campanha/:id/mapa)
   useEffect(() => {
@@ -678,7 +729,7 @@ export function App() {
 
   // Auto-save debounced das Anotações do Jogador
   useEffect(() => {
-    if (!activeCampaign?.id || !isPlayerMapRoute) return;
+    if (!activeCampaign?.id || !isPlayerCampaignView) return;
 
     if (skipNextNoteSaveRef.current) {
       skipNextNoteSaveRef.current = false;
@@ -701,7 +752,7 @@ export function App() {
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [activeCampaign?.id, playerNote, isPlayerMapRoute]);
+  }, [activeCampaign?.id, playerNote, isPlayerCampaignView]);
 
   useEffect(() => {
     if (!toast) return;
@@ -711,7 +762,7 @@ export function App() {
 
   // Heartbeat da trava de sessão do Agente (a cada 20s) + liberação ao fechar a aba.
   useEffect(() => {
-    if (!isPlayerMapRoute || !activeCampaign?.id || !currentMember) return;
+    if (!isPlayerCampaignView || !activeCampaign?.id || !currentMember) return;
     if (currentMember.role !== 'PLAYER') return;
 
     const campaignId = activeCampaign.id;
@@ -759,7 +810,7 @@ export function App() {
   }, [
     activeCampaign?.id,
     currentMember,
-    isPlayerMapRoute,
+    isPlayerCampaignView,
     showToast,
     navigate,
     loadInitialData,
@@ -883,10 +934,6 @@ export function App() {
     navigate('/');
   };
 
-  const handleSelectAgent = useCallback(async (_agent: CharacterSheetState) => {
-    // Catálogo global é somente consulta para o jogador.
-  }, []);
-
   // =========================================================================
   // ÁREA DO MESTRE (Admin Universal)
   // =========================================================================
@@ -945,7 +992,6 @@ export function App() {
     setSheet(selected);
     setActiveTab('ficha');
     setIdentitySubTab('identificacao');
-    setIdentityBannerDismissed(false);
     setOverloadAlert(null);
     setSubview('sheet');
   };
@@ -999,7 +1045,6 @@ export function App() {
     setSheet(char);
     setActiveTab('ficha');
     setIdentitySubTab('identificacao');
-    setIdentityBannerDismissed(false);
     setOverloadAlert(null);
     setSubview('sheet');
   };
@@ -1071,7 +1116,6 @@ export function App() {
         setSheet(created);
         setActiveTab('ficha');
         setIdentitySubTab('identificacao');
-        setIdentityBannerDismissed(false);
         setOverloadAlert(null);
         setSubview('sheet');
         showToast(
@@ -1106,7 +1150,6 @@ export function App() {
         setSheet(created);
         setActiveTab('ficha');
         setIdentitySubTab('identificacao');
-        setIdentityBannerDismissed(false);
         setOverloadAlert(null);
         setSubview('sheet');
         showToast(
@@ -1690,7 +1733,7 @@ export function App() {
   );
   const activeGrant = myOpenGrants[0] ?? null;
   const pendingGrantsModal =
-    activeGrant && activeCampaign && isPlayerMapRoute ? (
+    activeGrant && activeCampaign && isPlayerCampaignView ? (
       <PendingGrantsModal
         grant={activeGrant}
         totalPending={myOpenGrants.length}
@@ -1760,7 +1803,7 @@ export function App() {
 
               <div className="px-4 pb-12 pt-3 sm:px-6">
                 <div className="mx-auto max-w-[1440px]">
-                  {activeTab !== 'equipamento' && activeTab !== 'gm' && (
+                  {activeTab !== 'inventario' && activeTab !== 'gm' && (
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
                       <div>
                         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-brass-400/90">
@@ -1781,7 +1824,6 @@ export function App() {
                   <PageTransition routeKey={activeTab} initial={false}>
                     {activeTab === 'ficha' && (
                       <FichaTab
-                        identity={sheet.identity}
                         attributes={sheet.attributes}
                         keyAttribute={sheet.keyAttribute}
                         skills={sheet.skills}
@@ -1794,12 +1836,6 @@ export function App() {
                         current={sheet.current}
                         overloadAlert={overloadAlert}
                         onDismissOverloadAlert={() => setOverloadAlert(null)}
-                        identityBannerDismissed={identityBannerDismissed}
-                        onDismissIdentityBanner={() => setIdentityBannerDismissed(true)}
-                        onCompleteIdentity={(subTab) => {
-                          setIdentitySubTab(subTab);
-                          setActiveTab('identidade');
-                        }}
                         onChangeCurrent={handleChangeCurrent}
                         onResetCurrent={handleResetCurrent}
                         onChangeSkillLevel={handleChangeSkillLevel}
@@ -1843,7 +1879,7 @@ export function App() {
                       />
                     )}
 
-                    {activeTab === 'equipamento' && (
+                    {activeTab === 'inventario' && (
                       <EquipamentoTab
                         forca={sheet.attributes.FOR}
                         catalogItems={catalogItems}
@@ -1855,18 +1891,6 @@ export function App() {
                         onSellOrRemoveItem={handleSellOrRemoveItem}
                         onAddCustomItem={(item) => void handleAddCustomItem(item)}
                         onUpdateMoneyBalance={handleUpdateMoneyBalance}
-                      />
-                    )}
-
-                    {activeTab === 'inventario' && (
-                      <InventarioTab
-                        inventory={sheet.inventory}
-                        customEquipment={sheet.customEquipment}
-                        catalogItems={catalogItems}
-                        onToggleEquipped={handleToggleEquipped}
-                        onRemoveItem={handleRemoveInventoryItem}
-                        onAdjustQuantity={handleAdjustConsumableQty}
-                        onGoToEquipment={() => setActiveTab('equipamento')}
                       />
                     )}
 
@@ -1910,8 +1934,8 @@ export function App() {
     return (
       <>
         <AppShell active="inicio" onChange={handleShellNavigate}>
-          <PageTransition routeKey={`wizard-${onboardingOrigin}`}>
-            <div className="epifania-dark min-h-full">
+          <PageTransition routeKey={`wizard-${onboardingOrigin}`} className="lg:h-full">
+            <div className="epifania-dark min-h-full lg:h-full lg:min-h-0">
               <OnboardingWizard
                 catalogItems={catalogItems}
                 catalogAbilities={catalogAbilities}
@@ -1951,6 +1975,9 @@ export function App() {
             onDeleteCampaign={handleMasterDeleteCampaign}
             onOpenMap={(id) => navigate(`/mestre/campanha/${id}/mapa`)}
             onOpenSheets={(id) => navigate(`/mestre/campanha/${id}/fichas`)}
+            onOpenEvidence={(id) =>
+              navigate(`/mestre/campanha/${id}/evidencias`)
+            }
             onRefresh={() => void loadInitialData()}
           />
           {toastPortal}
@@ -1972,6 +1999,9 @@ export function App() {
             onDeleteCampaign={handleMasterDeleteCampaign}
             onOpenMap={(id) => navigate(`/mestre/campanha/${id}/mapa`)}
             onOpenSheets={(id) => navigate(`/mestre/campanha/${id}/fichas`)}
+            onOpenEvidence={(id) =>
+              navigate(`/mestre/campanha/${id}/evidencias`)
+            }
             onRefresh={() => void loadInitialData()}
           />
           {toastPortal}
@@ -1999,7 +2029,13 @@ export function App() {
           section={masterSection}
           onSectionChange={(section) =>
             navigate(
-              `/mestre/campanha/${activeCampaign.id}/${section === 'map' ? 'mapa' : 'fichas'}`
+              `/mestre/campanha/${activeCampaign.id}/${
+                section === 'map'
+                  ? 'mapa'
+                  : section === 'evidence'
+                    ? 'evidencias'
+                    : 'fichas'
+              }`
             )
           }
           onReturnToLobby={() => navigate('/mestre')}
@@ -2022,7 +2058,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setPreviewAsPlayer((v) => !v)}
-                className={`pointer-events-auto rounded-full border px-3.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md transition ${
+                className={`pointer-events-auto rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md transition ${
                   previewAsPlayer
                     ? 'border-brass-400 bg-brass-450 text-argus-950'
                     : 'border-white/15 bg-zinc-900/90 text-zinc-100 hover:border-brass-400/60'
@@ -2035,16 +2071,20 @@ export function App() {
               <OnlineAvatars campaignId={activeCampaign.id} />
             </>
           }
-          notesPanel={
-            <div className="epifania-dark">
-              <GmTablesTab
-                campaignId={activeCampaign.id}
-                campaignName={activeCampaign.name}
-                refreshTick={gmRefreshTick}
-                onToast={showToast}
-              />
-            </div>
-          }
+          renderMap={() => (
+            <TacticalMapTab
+              engine={mapEngine}
+              isReadOnly={previewAsPlayer}
+            />
+          )}
+          renderEvidence={() => (
+            <EvidenceBoardModal
+              campaignId={activeCampaign.id}
+              campaignName={activeCampaign.name}
+              isMaster
+              previewAsPlayer={previewAsPlayer}
+            />
+          )}
         >
           {masterSection === 'characters' ? (
             <div className="epifania-dark min-h-full">
@@ -2074,11 +2114,7 @@ export function App() {
                 />
               </PageTransition>
             </div>
-          ) : (
-            <div className="relative h-full min-h-0 w-full flex-1 overflow-hidden">
-              <TacticalMapTab engine={mapEngine} isReadOnly={previewAsPlayer} />
-            </div>
-          )}
+          ) : null}
         </MasterWorkspace>
         {toastPortal}
       </>
@@ -2194,6 +2230,7 @@ export function App() {
               <ArrowLeft className="h-3 w-3" />
               Início
             </button>
+            <AudioMixer variant="compact" />
             <OnlineAvatars campaignId={activeCampaign.id} className="ml-1" />
           </div>
 
@@ -2224,8 +2261,110 @@ export function App() {
             onToggleEquipped={handleToggleEquipped}
             onRemoveItem={handleRemoveInventoryItem}
             onAdjustQuantity={handleAdjustConsumableQty}
+            activeView="map"
+            onOpenMap={() => navigate(`/campanha/${activeCampaign.id}/mapa`)}
+            onOpenEvidence={() =>
+              navigate(`/campanha/${activeCampaign.id}/evidencias`)
+            }
           />
         </TacticalMapTab>
+
+        {pendingGrantsModal}
+        {toastPortal}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // JOGADOR: /campanha/:id/evidencias (Quadro de Evidências em tela cheia)
+  // =========================================================================
+  if (isPlayerEvidenceRoute && playerEvidenceMatch) {
+    const campId = playerEvidenceMatch[1];
+    if (
+      pageLoading ||
+      !activeCampaign ||
+      activeCampaign.id !== campId ||
+      !sheet.id
+    ) {
+      return loadingScreen('Conectando ao Quadro de Evidências...');
+    }
+    return (
+      <div className="fixed inset-0 z-30 overflow-hidden bg-[#080b0a] text-zinc-100">
+        <PageTransition routeKey="player-evidence" className="h-full w-full">
+          <EvidenceBoardModal
+            campaignId={activeCampaign.id}
+            campaignName={activeCampaign.name}
+            isMaster={false}
+          />
+        </PageTransition>
+
+        <div
+          className="pointer-events-auto absolute left-4 top-4 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
+            <TrainFront className="h-4 w-4" />
+          </span>
+          <div className="mr-1 min-w-0">
+            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-brass-400/85">
+              Jogador {activeCampaign.code ? `• ${activeCampaign.code}` : ''}
+            </p>
+            <p className="max-w-[190px] truncate font-editorial text-sm font-semibold text-white">
+              {activeCampaign.name}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleChangeAgent()}
+            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+          >
+            Trocar Investigador
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+          >
+            <ArrowLeft className="h-3 w-3" />
+            Início
+          </button>
+          <AudioMixer variant="compact" />
+          <OnlineAvatars campaignId={activeCampaign.id} className="ml-1" />
+        </div>
+
+        <PlayerFloatingDock
+          sheet={sheet}
+          catalogItems={catalogItems}
+          noteContent={playerNote}
+          isSavingNote={isSavingNote}
+          isNoteDirty={playerNote !== lastSavedNoteRef.current}
+          noteSavedAt={noteSavedAt}
+          onChangeNote={setPlayerNote}
+          onSaveNoteNow={() => {
+            if (!activeCampaign?.id) return;
+            setIsSavingNote(true);
+            void saveMyCampaignNote(activeCampaign.id, playerNote)
+              .then((saved) => {
+                lastSavedNoteRef.current = playerNote;
+                setNoteSavedAt(saved.updatedAt);
+                showToast('Anotações salvas.', 'success');
+              })
+              .finally(() => setIsSavingNote(false));
+          }}
+          onChangeCurrent={handleChangeCurrent}
+          onPushRoll={handlePushRoll}
+          onDomHazardSanityLoss={handleDomHazardSanityLoss}
+          onUsePride={handleUsePride}
+          onInvokeDomWithStress={handleInvokeDomWithStress}
+          onToggleEquipped={handleToggleEquipped}
+          onRemoveItem={handleRemoveInventoryItem}
+          onAdjustQuantity={handleAdjustConsumableQty}
+          activeView="evidence"
+          onOpenMap={() => navigate(`/campanha/${activeCampaign.id}/mapa`)}
+          onOpenEvidence={() =>
+            navigate(`/campanha/${activeCampaign.id}/evidencias`)
+          }
+        />
 
         {pendingGrantsModal}
         {toastPortal}
