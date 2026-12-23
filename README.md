@@ -70,6 +70,37 @@ Registro histórico das decisões arquiteturais tomadas durante o desenvolviment
 - **ADR-003 — Densidade de Interface (`100vh` Tabletop View):** Substituição de formulários longos por um painel único de consulta rápida com disparo direto de rolagens a partir dos elementos da ficha.
 - **ADR-004 — Unificação de Recursos Mentais:** Remoção dos *Pontos de Vontade (PVo)* em favor da interação direta entre *Estresse* e *Sanidade* na conjuração de Dons.
 
+## Como rodar o projeto
+
+Pré-requisitos: Node.js 20+, npm e Docker (para o PostgreSQL).
+
+```bash
+npm install                 # dependências do frontend + concurrently
+npm install --prefix server # dependências da API
+```
+
+Com o banco já ativo (`docker compose up -d postgres`), inicie frontend e backend juntos pela raiz:
+
+```bash
+npm run dev
+```
+
+- **App (Jogador):** http://localhost:5173
+- **Painel do Mestre:** http://localhost:5173/mestre
+- **API (Express):** http://localhost:3001/api (o Vite faz proxy de `/api`)
+- **PostgreSQL:** localhost:5432 (serviço `postgres` do `docker-compose.yml`)
+
+Outros comandos: `npm run dev:frontend`, `npm run dev:backend`, `npm run dev:db` (sobe só o banco) e `npm run dev:all` (banco + frontend + backend). O `dev:backend` usa `tsx watch` com hot-reload e lê `server/.env`.
+
+Para rodar tudo em containers (postgres + API; o frontend continua via Vite ou build estático):
+
+```bash
+npm run start:docker   # docker compose --profile api up --build
+npm run stop:docker    # docker compose down
+```
+
+Não misture `npm run dev` com `npm run start:docker`: os dois usam a porta `3001` (API) e `5432` (banco). Pare um antes de iniciar o outro.
+
 ## Stack Tecnológica
 
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, Lucide Icons

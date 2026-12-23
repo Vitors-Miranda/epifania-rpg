@@ -30,6 +30,7 @@ import {
   type MusicTrackInfo,
 } from '../types/audio';
 import { useHudSound } from '../sound/SoundProvider';
+import { SoftScaleIn, StaggerItem } from './motion/MotionPrimitives';
 
 interface MasterMusicPanelProps {
   /** Embutido no painel /mestre (sem moldura de modal). */
@@ -502,7 +503,7 @@ export const MasterMusicPanel: React.FC<MasterMusicPanelProps> = ({
           </p>
         ) : (
           <ul className="space-y-0.5">
-            {filteredTracks.map((track) => {
+            {filteredTracks.map((track, idx) => {
               const active = activeMode === 'TRACK' && activeTrackId === track.id;
               const isEditing = editingId === track.id;
               const isBusy = busy === `edit-${track.id}` || busy === `del-${track.id}`;
@@ -522,6 +523,7 @@ export const MasterMusicPanel: React.FC<MasterMusicPanelProps> = ({
                     active ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]'
                   } ${dragId === track.id ? 'opacity-50' : ''}`}
                 >
+                  <StaggerItem index={idx}>
                   {isEditing ? (
                     <div className="space-y-2 px-2.5 py-2">
                       <input
@@ -676,6 +678,7 @@ export const MasterMusicPanel: React.FC<MasterMusicPanelProps> = ({
                       </div>
                     </div>
                   )}
+                  </StaggerItem>
                 </li>
               );
             })}
@@ -719,9 +722,9 @@ export const MasterMusicPanel: React.FC<MasterMusicPanelProps> = ({
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col">
+      <SoftScaleIn className="flex max-h-[88vh] w-full max-w-2xl flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">{card}</div>
-      </div>
+      </SoftScaleIn>
     </div>
   );
 };

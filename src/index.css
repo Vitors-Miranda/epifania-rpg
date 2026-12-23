@@ -347,14 +347,14 @@ html.epi-cursor-hidden [contenteditable='true'] {
 .epi-cursor-root {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 100;
   pointer-events: none;
 }
 .epi-cursor-host {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 9999;
+  z-index: 100;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.12s ease;

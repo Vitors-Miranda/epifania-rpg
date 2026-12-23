@@ -16,6 +16,7 @@ import type {
   PendingGrantType,
   SendGrantRequest,
 } from '../types/campaign';
+import { SoftScaleIn } from './motion/MotionPrimitives';
 
 export interface GrantTarget {
   id: string;
@@ -204,12 +205,13 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
         if (event.target === event.currentTarget && !submitting) onClose();
       }}
     >
+      <SoftScaleIn className="my-6 w-full max-w-2xl">
       <form
         role="dialog"
         aria-modal="true"
         aria-label="Enviar recompensa"
         onSubmit={handleSubmit}
-        className="epi-pop my-6 w-full max-w-2xl overflow-hidden rounded-2xl border border-brass-500/40 bg-parchment-50 text-stone-900 shadow-2xl"
+        className="w-full overflow-hidden rounded-2xl border border-brass-500/40 bg-parchment-50 text-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 bg-argus-900 px-5 py-3.5 text-parchment-50">
           <div className="flex items-center gap-2.5">
@@ -555,6 +557,7 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
           </button>
         </div>
       </form>
+      </SoftScaleIn>
     </div>
   );
 };

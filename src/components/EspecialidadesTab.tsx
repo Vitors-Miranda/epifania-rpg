@@ -266,7 +266,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-1.5 text-xs">
-            <span className="text-stone-500">Limite (⌊(INT+PRE)/2⌋):</span>
+            <span className="text-stone-500">Capacidade máxima:</span>
             <strong
               className={`font-mono ${
                 isAtTalentCap ? 'text-amber-700' : 'text-argus-800'

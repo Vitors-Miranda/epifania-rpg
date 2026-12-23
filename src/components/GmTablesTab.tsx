@@ -155,10 +155,10 @@ export const GmTablesTab: React.FC<GmTablesTabProps> = ({
             Mesa do Mestre — Segredos &amp; Chave
           </h2>
           <p className="mt-1 text-xs text-stone-600">
-            Anotações secretas e chave da campanha ficam persistidas no servidor
-            por campaign_id. NPCs e criaturas agora são criados na seção{' '}
-            <strong className="text-stone-800">Personagens</strong>, com a flag
-            de não jogável.
+            Anotações secretas e chave ficam salvas exclusivamente nesta
+            campanha. NPCs e criaturas são criados na seção{' '}
+            <strong className="text-stone-800">Personagens</strong>, marcados
+            como não jogáveis.
           </p>
         </div>
         <button
@@ -190,7 +190,7 @@ export const GmTablesTab: React.FC<GmTablesTabProps> = ({
                   Anotações Secretas do Mestre
                 </h3>
                 <p className="text-[11px] text-stone-500">
-                  Visíveis apenas para o Mestre. Salvamento automático no servidor.
+                  Visíveis apenas para o Mestre. Salvamento automático.
                 </p>
               </div>
             </div>
@@ -235,8 +235,8 @@ export const GmTablesTab: React.FC<GmTablesTabProps> = ({
                 Chave do Mestre (PIN)
               </h3>
               <p className="text-[11px] text-stone-500">
-                Usada no botão &quot;Entrar como Mestre&quot;. Fica salva apenas
-                como hash no servidor.
+                Usada no botão &quot;Entrar como Mestre&quot;. Fica protegida de
+                forma sigilosa.
               </p>
             </div>
           </div>

@@ -257,7 +257,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
             Equipamento e Suprimentos
           </h2>
           <p className="text-[11px] text-stone-500">
-            Catálogo dos anos 1930, carga (FOR × 2) e patrimônio do agente.
+            Catálogo dos anos 1930, limite de carga e patrimônio do agente.
           </p>
         </div>
 
@@ -304,11 +304,11 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
             {isOverloaded ? (
               <p className="mt-1.5 flex items-center gap-1 font-mono text-[10px] font-semibold text-red-700">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
-                Sobrecarga acima do limite (FOR {forca} × 2)
+                Sobrecarga acima do limite de carga
               </p>
             ) : (
               <p className="mt-1 font-mono text-[10px] text-stone-400">
-                Limite base: FOR ({forca}) × 2
+                Capacidade definida pela Força
               </p>
             )}
           </div>

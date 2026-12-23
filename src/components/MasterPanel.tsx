@@ -17,6 +17,8 @@ import {
 import type { Campaign } from '../types/campaign';
 import { AudioMixer } from './AudioMixer';
 import { MasterMusicPanel } from './MasterMusicPanel';
+import { BrassRule, FadeUp, SoftScaleIn, StaggerGroup, StaggerItem } from './motion/MotionPrimitives';
+import { AnimatePresence } from 'framer-motion';
 
 interface MasterPanelProps {
   isMaster: boolean;
@@ -300,35 +302,40 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
         </section>
       ) : (
       <section className="mt-8">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-brass-400/90">
-          Mesas de investigação
-        </p>
-        <h2 className="mt-1 font-editorial text-2xl font-semibold text-white">
-          Campanhas
-        </h2>
+        <FadeUp distance={10} duration={0.3}>
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-brass-400/90">
+            Mesas de investigação
+          </p>
+          <h2 className="mt-1 font-editorial text-2xl font-semibold text-white">
+            Campanhas
+          </h2>
+          <BrassRule className="mt-2 max-w-[140px]" delay={0.08} />
+        </FadeUp>
 
-        <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="group flex min-h-[210px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/50 bg-white/[0.02] p-6 text-center transition hover:border-brass-400 hover:bg-white/[0.04]"
-          >
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-brass-400/30 bg-argus-900 text-brass-400 transition group-hover:scale-105">
-              <Plus className="h-5 w-5" />
-            </div>
-            <span className="font-editorial text-lg font-semibold text-white">
-              + Criar Nova Campanha
-            </span>
-            <p className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-zinc-400">
-              Abre uma mesa ativa na hora para até 7 jogadores.
-            </p>
-          </button>
+        <StaggerGroup className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <StaggerItem index={0} liftOnHover>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="group flex min-h-[210px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/50 bg-white/[0.02] p-6 text-center transition hover:border-brass-400 hover:bg-white/[0.04]"
+            >
+              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-brass-400/30 bg-argus-900 text-brass-400 transition group-hover:scale-105">
+                <Plus className="h-5 w-5" />
+              </div>
+              <span className="font-editorial text-lg font-semibold text-white">
+                + Criar Nova Campanha
+              </span>
+              <p className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-zinc-400">
+                Abre uma mesa ativa na hora para até 7 jogadores.
+              </p>
+            </button>
+          </StaggerItem>
 
-          {campaigns.map((camp) => {
+          {campaigns.map((camp, idx) => {
             const busy = rowBusy === camp.id;
             return (
+              <StaggerItem key={camp.id} index={idx + 1} liftOnHover>
               <article
-                key={camp.id}
                 className="flex min-h-[210px] flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#0e1412] p-5 shadow-xl"
               >
                 <div>
@@ -458,9 +465,10 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
                   </div>
                 </div>
               </article>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
 
         {campaigns.length === 0 && (
           <p className="mt-4 text-xs text-zinc-500">
@@ -470,17 +478,19 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
       </section>
       )}
 
-      {createOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !createBusy) setCreateOpen(false);
-          }}
-        >
-          <form
-            onSubmit={handleCreate}
-            className="w-full max-w-md rounded-3xl border border-white/10 bg-[#0d1411] p-6 shadow-2xl"
+      <AnimatePresence>
+        {createOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !createBusy) setCreateOpen(false);
+            }}
           >
+            <SoftScaleIn className="w-full max-w-md">
+              <form
+                onSubmit={handleCreate}
+                className="w-full rounded-3xl border border-white/10 bg-[#0d1411] p-6 shadow-2xl"
+              >
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-brass-400">
               Nova Mesa
             </p>
@@ -521,9 +531,11 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
                 Criar Campanha
               </button>
             </div>
-          </form>
-        </div>
-      )}
+              </form>
+            </SoftScaleIn>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 };

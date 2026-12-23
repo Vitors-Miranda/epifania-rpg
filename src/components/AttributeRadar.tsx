@@ -176,7 +176,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
         shortLabel: 'CARGA',
         value: clampScale(cargaScore),
         rawDisplay: `${carryLimit} itens`,
-        detail: `Limite de Carga: FOR × 2 = ${carryLimit}`,
+        detail: `Limite de Carga: ${carryLimit} itens`,
       },
       {
         id: 'INT',

@@ -126,7 +126,7 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     description: 'Potência física, carga e impacto corpo a corpo.',
     derivedFocus: 'Vida Máx. & Carga',
     mechanicalSummary:
-      'Compõe diretamente a Vida Máxima (⌈(FOR+AGI)/2⌉+1) e o Limite de Carga (FOR×2). Governa combate corpo a corpo, vigor e força bruta.',
+      'Amplia diretamente a Vida Máxima e o Limite de Carga. Governa combate corpo a corpo, vigor e força bruta.',
     governedExamples: ['Combate Corpo a Corpo', 'Vigor', 'Força Bruta'],
   },
   {
@@ -146,7 +146,7 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     description: 'Análise, investigação, leitura do ambiente e lucidez.',
     derivedFocus: 'Sanidade Máx. & Dons',
     mechanicalSummary:
-      'Define o ajuste da Sanidade Máxima (10 + INT − 4) e compõe o teto inicial de Especialidades e Dons ⌊(INT+PRE)/2⌋.',
+      'Eleva a Sanidade Máxima e amplia a capacidade inicial de Especialidades e Dons.',
     governedExamples: ['Observação', 'Investigação', 'Ocultismo'],
   },
   {
@@ -156,7 +156,7 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     description: 'Influência, leitura de intenções, firmeza emocional e cuidados.',
     derivedFocus: 'Dons & Resistência Mental',
     mechanicalSummary:
-      'Compõe a Resistência Mental e o teto inicial de Especialidades e Dons ⌊(INT+PRE)/2⌋. Sustenta persuasão, intuição e medicina.',
+      'Compõe a Resistência Mental e amplia a capacidade inicial de Especialidades e Dons. Sustenta persuasão, intuição e medicina.',
     governedExamples: ['Persuasão', 'Intuição', 'Medicina / Prim. Socorros'],
   },
 ];

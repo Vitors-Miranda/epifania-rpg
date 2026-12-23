@@ -13,6 +13,14 @@ import {
   useHudSound,
   type SfxName,
 } from '../sound/SoundProvider';
+import {
+  CURSOR_TRAIL_EVENT,
+  isCursorTrailEnabled,
+  setCursorTrailEnabled,
+} from './CursorGoldTrail';
+import { AnimatePresence } from 'framer-motion';
+import { SoftScaleIn } from './motion/MotionPrimitives';
+import { createPortal } from 'react-dom';
 import { MasterMusicPanel } from './MasterMusicPanel';
 
 interface AudioMixerProps {
@@ -52,10 +60,20 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
   } = useHudSound();
 
   const [open, setOpen] = useState(false);
+  const [cursorTrailOn, setCursorTrailOn] = useState<boolean>(() =>
+    isCursorTrailEnabled()
+  );
   const [isMaster, setIsMaster] = useState(false);
   const [musicPanelOpen, setMusicPanelOpen] = useState(false);
   const [sfxDrawerOpen, setSfxDrawerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const syncTrail = () => setCursorTrailOn(isCursorTrailEnabled());
+    window.addEventListener(CURSOR_TRAIL_EVENT, syncTrail);
+    return () => window.removeEventListener(CURSOR_TRAIL_EVENT, syncTrail);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -74,11 +92,18 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
   }, [open]);
 
   useEffect(() => {
+    const syncTrail = () => setCursorTrailOn(isCursorTrailEnabled());
+    window.addEventListener(CURSOR_TRAIL_EVENT, syncTrail);
+    return () => window.removeEventListener(CURSOR_TRAIL_EVENT, syncTrail);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (rootRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
       // Não fecha se o clique veio do modal de músicas (portal fora do root).
       if (musicPanelOpen) return;
       setOpen(false);
@@ -151,13 +176,18 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
     <div ref={rootRef} className={variant === 'sidebar' ? 'w-full' : 'relative'}>
       {trigger}
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Mixer de Áudio"
-          className="fixed bottom-16 left-3 z-[90] w-[300px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/10 bg-[#0d1210]/95 p-4 text-zinc-100 shadow-2xl backdrop-blur-md"
-        >
-          <div className="flex items-start justify-between gap-2">
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <SoftScaleIn
+                key="audio-mixer-popover"
+                role="dialog"
+                aria-label="Mixer de Áudio"
+                className="fixed bottom-16 left-3 z-[90] w-[300px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/10 bg-[#0d1210]/95 p-4 text-zinc-100 shadow-2xl backdrop-blur-md"
+              >
+                <div ref={popoverRef}>
+                  <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-brass-400/85">
                 Configurações de áudio
@@ -316,6 +346,31 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
             </button>
           )}
 
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+              Poeira dourada no cursor
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={cursorTrailOn}
+              onClick={() => setCursorTrailEnabled(!cursorTrailOn)}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition ${
+                cursorTrailOn
+                  ? 'border-[#d99b38] bg-[#d99b38]'
+                  : 'border-white/15 bg-white/10'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                  cursorTrailOn
+                    ? 'translate-x-4 bg-[#0b0f0d]'
+                    : 'translate-x-0.5 bg-stone-300'
+                }`}
+              />
+            </button>
+          </div>
+
           {import.meta.env.DEV && (
             <div className="mt-3 border-t border-white/5 pt-2.5">
               <button
@@ -346,12 +401,25 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
               )}
             </div>
           )}
-        </div>
-      )}
+                </div>
+              </SoftScaleIn>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
-      {musicPanelOpen && (
-        <MasterMusicPanel onClose={() => setMusicPanelOpen(false)} />
-      )}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {musicPanelOpen && (
+              <MasterMusicPanel
+                key="master-music-modal"
+                onClose={() => setMusicPanelOpen(false)}
+              />
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 };

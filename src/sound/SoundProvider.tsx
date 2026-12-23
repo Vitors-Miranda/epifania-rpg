@@ -25,7 +25,6 @@ export type SfxName =
   | 'vitalCritical'
   | 'stressOverload'
   | 'sanityLoss'
-  | 'pageTurn'
   | 'pinDrop'
   | 'stringStretch'
   | 'envelopeOpen'
@@ -124,13 +123,6 @@ export const SOUND_MANIFEST: Record<SfxName, SoundManifestEntry> = {
     cooldown: 1200,
     pitchVary: false,
     label: 'Perda de sanidade',
-  },
-  pageTurn: {
-    src: '/sounds/page-turn.mp3',
-    volume: 0.24,
-    cooldown: 180,
-    pitchVary: true,
-    label: 'Virar página',
   },
   pinDrop: {
     src: '/sounds/pin-drop.mp3',
@@ -356,40 +348,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
 
   /* --------------------------------- SFX ---------------------------------- */
 
-  const missingRef = useRef<Set<string>>(new Set());
   const lastPlayedRef = useRef<Record<string, number>>({});
-
-  // Pré-carrega (detecta arquivos ausentes sem erro no console).
-  useEffect(() => {
-    const sources = new Set<string>();
-    (Object.values(SOUND_MANIFEST) as SoundManifestEntry[]).forEach((entry) => {
-      sources.add(entry.src);
-    });
-    CLUE_FALLBACK_CHAIN.forEach((item) => sources.add(item.src));
-    const elements: HTMLAudioElement[] = [];
-    sources.forEach((src) => {
-      try {
-        const probe = new Audio();
-        probe.preload = 'metadata';
-        probe.addEventListener('error', () => {
-          missingRef.current.add(src);
-        });
-        probe.src = src;
-        elements.push(probe);
-      } catch {
-        missingRef.current.add(src);
-      }
-    });
-    return () => {
-      elements.forEach((el) => {
-        try {
-          el.src = '';
-        } catch {
-          // ignore
-        }
-      });
-    };
-  }, []);
 
   const startAudio = useCallback(
     (src: string, volume: number, rate: number, onFail?: () => void) => {
@@ -399,18 +358,16 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
         audio.volume = clamp01(volume);
         audio.playbackRate = rate;
         audio.addEventListener('error', () => {});
-        audio.addEventListener('ended', () => {
-          try {
-            audio.src = '';
-          } catch {
-            // ignore
-          }
-        });
         const promise = audio.play();
-        if (promise && typeof promise.catch === 'function') {
-          promise.catch(() => {
-            onFail?.();
-          });
+        if (promise && typeof promise.then === 'function') {
+          promise.then(
+            () => {
+              /* tocando */
+            },
+            () => {
+              onFail?.();
+            }
+          );
         }
       } catch {
         onFail?.();
@@ -442,7 +399,6 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
           if (fellBack) return;
           fellBack = true;
           CLUE_FALLBACK_CHAIN.forEach((step) => {
-            if (missingRef.current.has(step.src)) return;
             const fire = () => startAudio(step.src, volume, 1);
             if (step.delayMs > 0) {
               window.setTimeout(fire, step.delayMs);
@@ -451,15 +407,10 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           });
         };
-        if (missingRef.current.has(entry.src)) {
-          runFallback();
-        } else {
-          startAudio(entry.src, volume, 1, runFallback);
-        }
+        startAudio(entry.src, volume, 1, runFallback);
         return;
       }
 
-      if (missingRef.current.has(entry.src)) return;
       startAudio(entry.src, volume, rate);
     },
     [startAudio]

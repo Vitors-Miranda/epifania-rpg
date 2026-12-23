@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { DeskSlide, SoftScaleIn } from '../motion/MotionPrimitives';
 import {
   Background,
   BackgroundVariant,
@@ -983,8 +985,16 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
           )}
 
       {/* Gaveta Acervo de Documentos — abre pela esquerda, sem colidir com a dock direita */}
-      {acervoOpen && board && (
-        <aside className="epi-popover fixed bottom-28 left-4 top-28 z-30 flex w-[320px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-[#d4a853]/30 bg-[#0d1411]/97 text-zinc-100 shadow-2xl backdrop-blur-md">
+      <AnimatePresence>
+        {acervoOpen && board && (
+          <DeskSlide
+            key="evidence-acervo-drawer"
+            direction="left"
+            distance={24}
+            duration={0.24}
+            className="fixed bottom-28 left-4 top-28 z-30 flex w-[320px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-[#d4a853]/30 bg-[#0d1411]/97 text-zinc-100 shadow-2xl backdrop-blur-md"
+          >
+            <aside className="flex h-full min-h-0 flex-col">
               <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
                 <p className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#d99b38]">
                   <FolderOpen className="h-3.5 w-3.5" /> Acervo de Documentos
@@ -1092,7 +1102,9 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
                 })}
               </div>
             </aside>
-          )}
+          </DeskSlide>
+        )}
+      </AnimatePresence>
 
       {!loading && board && board.nodes.length === 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-24 z-10 flex justify-center">
@@ -1200,21 +1212,30 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         {bottomBar}
       </div>
 
-      {uploadOpen && isMaster && (
-        <EvidenceUploadModal
-          campaignId={campaignId}
-          onClose={() => setUploadOpen(false)}
-          onUploaded={() => {
-            play('pinDrop');
-            setUploadOpen(false);
-            void loadBoard();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {uploadOpen && isMaster && (
+          <EvidenceUploadModal
+            key="evidence-upload-modal"
+            campaignId={campaignId}
+            onClose={() => setUploadOpen(false)}
+            onUploaded={() => {
+              play('pinDrop');
+              setUploadOpen(false);
+              void loadBoard();
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {lightboxDoc && (
-        <EvidenceLightbox doc={lightboxDoc} onClose={() => setLightboxDoc(null)} />
-      )}
+      <AnimatePresence>
+        {lightboxDoc && (
+          <EvidenceLightbox
+            key={lightboxDoc.id}
+            doc={lightboxDoc}
+            onClose={() => setLightboxDoc(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -1275,9 +1296,10 @@ const EvidenceUploadModal: React.FC<{
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
+      <SoftScaleIn className="w-full max-w-lg">
       <form
         onSubmit={handleSubmit}
-        className="epifania-dark w-full max-w-lg overflow-hidden rounded-2xl border border-[#d4a853]/30 bg-[#0d1411] text-zinc-100 shadow-2xl"
+        className="epifania-dark w-full overflow-hidden rounded-2xl border border-[#d4a853]/30 bg-[#0d1411] text-zinc-100 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 bg-[#132a21] px-4 py-3">
           <div>
@@ -1428,6 +1450,7 @@ const EvidenceUploadModal: React.FC<{
           </button>
         </div>
       </form>
+      </SoftScaleIn>
     </div>
   );
 };
@@ -1440,12 +1463,12 @@ const EvidenceLightbox: React.FC<{
 }> = ({ doc, onClose }) => {
   return (
     <div
-      className="epifania-dark fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-3 text-zinc-100 backdrop-blur-md sm:p-6"
+      className="epifania-dark fixed inset-0 z-[96] flex items-center justify-center bg-black/85 p-3 text-zinc-100 backdrop-blur-md sm:p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#d4a853]/35 bg-[#0d1210] shadow-2xl">
+      <SoftScaleIn className="relative flex h-full max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#d4a853]/35 bg-[#0d1210] shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#132a21] px-4 py-2.5">
           <div className="min-w-0">
             <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-[#d99b38]">
@@ -1525,7 +1548,7 @@ const EvidenceLightbox: React.FC<{
             {doc.description}
           </div>
         )}
-      </div>
+      </SoftScaleIn>
     </div>
   );
 };

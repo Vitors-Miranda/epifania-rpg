@@ -18,6 +18,7 @@ import {
   getInitials,
 } from '../utils/yzeCalculations';
 import { CatalogCarousel } from './CatalogCarousel';
+import { BrassRule, FadeUp } from './motion/MotionPrimitives';
 import { HoverCard } from './motion/HoverCard';
 
 interface HomeCatalogProps {
@@ -91,14 +92,14 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
             <span className="text-brass-400">Epifania</span>
           </nav>
 
-          <div className="mt-6 text-center">
+          <FadeUp distance={12} duration={0.34} className="mt-6 text-center">
             <h1 className="font-editorial text-5xl font-semibold uppercase tracking-[0.14em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.6)] sm:text-7xl">
               Epifania
             </h1>
             <div className="mx-auto mt-4 flex max-w-xs items-center gap-3">
-              <span className="h-px flex-1 bg-gradient-to-r from-transparent to-brass-400/50" />
+              <BrassRule origin="center" className="flex-1" delay={0.12} />
               <span className="h-1.5 w-1.5 rounded-full bg-brass-400" />
-              <span className="h-px flex-1 bg-gradient-to-l from-transparent to-brass-400/50" />
+              <BrassRule origin="center" className="flex-1" delay={0.12} />
             </div>
             <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.34em] text-zinc-300/80">
               {campaignConfig.ERA} • Agência Argus
@@ -107,7 +108,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               {campaignConfig.SETTING_NAME}. Escolha uma campanha para retomar
               direto o Mapa Tático ou abra o dossiê de um investigador.
             </p>
-          </div>
+          </FadeUp>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10px] text-zinc-400">
@@ -116,7 +117,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                   apiError ? 'bg-amber-400' : 'bg-emerald-400'
                 }`}
               />
-              {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
+              {apiError ? 'Sem conexão' : 'Arquivos sincronizados'}
             </span>
           </div>
         </div>
@@ -129,11 +130,11 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
               <div className="text-xs">
                 <p className="text-sm font-semibold">
-                  Não foi possível conectar à API local ({apiError})
+                  Não foi possível acessar os arquivos da Agência
                 </p>
                 <p className="mt-0.5 text-amber-200/80">
-                  Suba o banco e o servidor backend para carregar campanhas e
-                  personagens.
+                  Verifique sua conexão e tente novamente em alguns instantes para
+                  carregar campanhas e personagens.
                 </p>
               </div>
             </div>

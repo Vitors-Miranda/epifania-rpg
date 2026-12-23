@@ -33,6 +33,7 @@ import {
   sumSkillPoints,
 } from '../utils/yzeCalculations';
 import { CurrentStateBlock } from './CurrentStateBlock';
+import { FadeUp } from './motion/MotionPrimitives';
 import { OperationalSummaryCard } from './OperationalSummaryCard';
 
 interface FichaTabProps {
@@ -165,22 +166,27 @@ export const FichaTab: React.FC<FichaTabProps> = ({
       )}
 
       {/* Resumo Operacional horizontal compacto (FOR/AGI/INT/PRE + Exposição) */}
-      <OperationalSummaryCard
-        attributes={attributes}
-        keyAttribute={keyAttribute}
-        derived={derived}
-        current={current}
-      />
+      <FadeUp distance={12} duration={0.28}>
+        <OperationalSummaryCard
+          attributes={attributes}
+          keyAttribute={keyAttribute}
+          derived={derived}
+          current={current}
+        />
+      </FadeUp>
 
       <div className="space-y-4">
-        <CurrentStateBlock
-          current={current}
-          derived={derived}
-          onChangeCurrent={onChangeCurrent}
-          onResetCurrent={onResetCurrent}
-        />
+        <FadeUp distance={12} duration={0.3} delay={0.04}>
+          <CurrentStateBlock
+            current={current}
+            derived={derived}
+            onChangeCurrent={onChangeCurrent}
+            onResetCurrent={onResetCurrent}
+          />
+        </FadeUp>
 
         {/* Perícias Selecionadas */}
+        <FadeUp distance={12} duration={0.3} delay={0.08}>
         <section
           aria-labelledby="heading-selected-skills"
           className="rounded-2xl border border-white/[0.08] bg-[#0e1412]/90 p-4 shadow-xl"
@@ -308,8 +314,10 @@ export const FichaTab: React.FC<FichaTabProps> = ({
             </div>
           )}
         </section>
+        </FadeUp>
 
         {/* Grade 2 Colunas: Especialidades & Dons + Equipamento */}
+        <FadeUp distance={12} duration={0.3} delay={0.12}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Especialidades & Dons (Condensado) */}
           <section
@@ -587,6 +595,7 @@ export const FichaTab: React.FC<FichaTabProps> = ({
             )}
           </section>
         </div>
+        </FadeUp>
       </div>
     </div>
   );

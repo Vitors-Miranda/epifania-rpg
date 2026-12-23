@@ -235,7 +235,7 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
             }`}
           >
             <Database className="h-3.5 w-3.5" />
-            {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
+            {apiError ? 'Sem conexão' : 'Arquivos sincronizados'}
           </span>
         </div>
       </header>
@@ -269,7 +269,7 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
         {apiError && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-950">
             <span>
-              Não foi possível conectar à API local ({apiError}).
+              Não foi possível acessar os arquivos da Agência. Verifique sua conexão e tente novamente.
             </span>
             <button
               type="button"
@@ -361,8 +361,8 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
                   Importar do catálogo
                 </h3>
                 <p className="text-[11px] text-stone-500">
-                  Cria uma cópia própria desta campanha (source + snapshot). O
-                  personagem original do catálogo não é alterado.
+                  Cria uma cópia própria para esta campanha. O personagem original
+                  do catálogo não é alterado.
                 </p>
               </div>
             </div>

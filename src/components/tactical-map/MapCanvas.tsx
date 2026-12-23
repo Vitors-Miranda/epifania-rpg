@@ -586,6 +586,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     // CAMADA 4: TOKENS
     const draggingToken = tokenDragRef.current;
     for (const token of state.tokens) {
+      // Pré-visualização como jogador: tokens ocultos não são desenhados.
+      if (isReadOnly && token.isHidden) continue;
       const tx =
         draggingToken?.tokenId === token.id ? draggingToken.currentX : token.x;
       const ty =
@@ -596,6 +598,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 
       const img = getCachedImage(token.imageUrl);
       ctx.save();
+      // Para o Mestre, tokens ocultos aparecem translúcidos.
+      if (token.isHidden) ctx.globalAlpha = 0.4;
       ctx.translate(cx, cy);
       ctx.rotate((token.rotation * Math.PI) / 180);
 
@@ -967,16 +971,25 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         return;
       }
 
-      const hitTok = hitTestToken(wx, wy, state.tokens, state.grid.cellSize);
+      const hitTok = hitTestToken(
+        wx,
+        wy,
+        isReadOnly
+          ? state.tokens.filter((t) => !t.isHidden)
+          : state.tokens,
+        state.grid.cellSize
+      );
       if (hitTok) {
         selectToken(hitTok.id);
-        tokenDragRef.current = {
-          tokenId: hitTok.id,
-          offsetX: wx - hitTok.x,
-          offsetY: wy - hitTok.y,
-          currentX: hitTok.x,
-          currentY: hitTok.y,
-        };
+        if (!hitTok.isLocked) {
+          tokenDragRef.current = {
+            tokenId: hitTok.id,
+            offsetX: wx - hitTok.x,
+            offsetY: wy - hitTok.y,
+            currentX: hitTok.x,
+            currentY: hitTok.y,
+          };
+        }
       } else {
         selectToken(null);
         selectText(null);

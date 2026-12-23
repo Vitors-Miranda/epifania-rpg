@@ -15,6 +15,12 @@ import type {
 } from '../types/character';
 import type { TacticalMapState } from '../components/tactical-map/types';
 import type {
+  SceneListResponse,
+  SceneTokenInfo,
+  SceneTokenKind,
+  TacticalScene,
+} from '../types/scene';
+import type {
   MusicCategory,
   MusicTrackInfo,
   SystemAudioState,
@@ -614,6 +620,135 @@ export async function saveCampaignMap(
   });
 }
 
+// ============================================================================
+// SISTEMA DE CENAS DO MAPA TÁTICO
+// ============================================================================
+export async function fetchScenes(campaignId: string): Promise<SceneListResponse> {
+  return requestJson<SceneListResponse>(`/campaigns/${campaignId}/scenes`, {
+    headers: gmHeaders(campaignId),
+  });
+}
+
+export async function fetchActiveScene(campaignId: string): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/campaigns/${campaignId}/scenes/active`);
+}
+
+export async function fetchScene(sceneId: string): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/scenes/${sceneId}`);
+}
+
+export async function createScene(
+  campaignId: string,
+  payload: Record<string, unknown>
+): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/campaigns/${campaignId}/scenes`, {
+    method: 'POST',
+    headers: gmHeaders(campaignId),
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateScene(
+  sceneId: string,
+  payload: Record<string, unknown>
+): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/scenes/${sceneId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function duplicateScene(sceneId: string): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/scenes/${sceneId}/duplicate`, {
+    method: 'POST',
+  });
+}
+
+export async function resetSceneFog(
+  sceneId: string,
+  mode: 'cover' | 'reveal'
+): Promise<TacticalScene> {
+  return requestJson<TacticalScene>(`/scenes/${sceneId}/reset-fog`, {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+  });
+}
+
+export async function deleteScene(
+  sceneId: string
+): Promise<{ deletedId: string; activeSceneId: string }> {
+  return requestJson<{ deletedId: string; activeSceneId: string }>(
+    `/scenes/${sceneId}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function activateScene(
+  campaignId: string,
+  sceneId: string
+): Promise<{ campaignId: string; activeSceneId: string; scene: TacticalScene }> {
+  return requestJson<{ campaignId: string; activeSceneId: string; scene: TacticalScene }>(
+    `/campaigns/${campaignId}/scenes/${sceneId}/activate`,
+    { method: 'POST', headers: gmHeaders(campaignId) }
+  );
+}
+
+export interface CreateSceneTokenInput {
+  kind?: SceneTokenKind;
+  label?: string;
+  imageUrl?: string | null;
+  characterId?: string | null;
+  campaignCharacterId?: string | null;
+  x?: number;
+  y?: number;
+  rotation?: number;
+  size?: number;
+  isHidden?: boolean;
+  isLocked?: boolean;
+}
+
+export async function createSceneToken(
+  sceneId: string,
+  input: CreateSceneTokenInput
+): Promise<SceneTokenInfo> {
+  return requestJson<SceneTokenInfo>(`/scenes/${sceneId}/tokens`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function summonParty(
+  sceneId: string,
+  x: number,
+  y: number
+): Promise<{ added: number; tokens: SceneTokenInfo[] }> {
+  return requestJson<{ added: number; tokens: SceneTokenInfo[] }>(
+    `/scenes/${sceneId}/tokens/summon-party`,
+    { method: 'POST', body: JSON.stringify({ x, y }) }
+  );
+}
+
+export async function updateSceneToken(
+  sceneId: string,
+  tokenId: string,
+  input: Partial<CreateSceneTokenInput> & { sizeInCells?: number }
+): Promise<SceneTokenInfo> {
+  return requestJson<SceneTokenInfo>(`/scenes/${sceneId}/tokens/${tokenId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteSceneToken(
+  sceneId: string,
+  tokenId: string
+): Promise<{ deletedId: string }> {
+  return requestJson<{ deletedId: string }>(
+    `/scenes/${sceneId}/tokens/${tokenId}`,
+    { method: 'DELETE' }
+  );
+}
+
 export async function fetchMyCampaignNote(
   campaignId: string
 ): Promise<CampaignNote> {
@@ -649,6 +784,8 @@ export interface CampaignStreamHandlers {
     campaignCharacterIds?: string[];
   }) => void;
   onEvidenceUpdated?: (payload: { type?: string }) => void;
+  onSceneChanged?: (payload: { campaignId?: string; sceneId?: string; activeSceneId?: string }) => void;
+  onSceneUpdated?: (payload: { sceneId?: string }) => void;
 }
 
 export function subscribeToCampaignEvents(
@@ -684,6 +821,28 @@ export function subscribeToCampaignEvents(
       handlers.onMapUpdated?.(parsed);
     } catch {
       // ignore
+    }
+  });
+
+  source.addEventListener('scene:changed', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as {
+        campaignId?: string;
+        sceneId?: string;
+        activeSceneId?: string;
+      };
+      handlers.onSceneChanged?.(parsed);
+    } catch {
+      handlers.onSceneChanged?.({});
+    }
+  });
+
+  source.addEventListener('scene_updated', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as { sceneId?: string };
+      handlers.onSceneUpdated?.(parsed);
+    } catch {
+      handlers.onSceneUpdated?.({});
     }
   });
 

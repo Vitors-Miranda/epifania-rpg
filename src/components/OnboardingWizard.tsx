@@ -18,6 +18,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { FadeUp } from './motion/MotionPrimitives';
 import { StepTransition } from './motion/StepTransition';
 import { WizardStepper } from './wizard/WizardStepper';
 import { PointCounter } from './wizard/PointCounter';
@@ -95,7 +96,7 @@ const STEPS: Array<{
     id: 4,
     title: 'Especialidades & Dons',
     shortLabel: 'Dons',
-    subtitle: 'Selecione talentos respeitando o teto de ⌊(INT + PRE) / 2⌋.',
+    subtitle: 'Selecione talentos dentro da capacidade do investigador.',
   },
   {
     id: 5,
@@ -477,7 +478,9 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       await onComplete(prepared);
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : 'Falha ao salvar investigador no PostgreSQL.'
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar os dados do investigador.'
       );
       setIsSubmitting(false);
     }
@@ -496,7 +499,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
   return (
     <div className="epifania-dark epi-atmos flex h-screen max-h-screen w-full items-center justify-center overflow-hidden p-2 lg:p-4 text-zinc-100">
-      <div className="mx-auto flex h-[calc(100vh-2rem)] max-h-[820px] min-h-[600px] w-full max-w-[1280px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0c110f] shadow-[0_28px_80px_-28px_rgba(0,0,0,0.95)]">
+      <FadeUp
+        distance={10}
+        duration={0.28}
+        className="mx-auto flex h-[calc(100vh-2rem)] max-h-[820px] min-h-[600px] w-full max-w-[1280px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0c110f] shadow-[0_28px_80px_-28px_rgba(0,0,0,0.95)]"
+      >
         {/* LINHA 1 — TOP BAR: stepper horizontal de largura total */}
         <header className="flex h-14 shrink-0 items-center border-b border-white/10 bg-white/[0.02] px-4 lg:px-6">
           <button
@@ -637,7 +644,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 used={draft.talents.length}
                 total={maxTalentsLimit}
                 mode="cap"
-                hint={`⌊(INT ${draft.attributes.INT} + PRE ${draft.attributes.PRE})/2⌋`}
               />
             </div>
 
@@ -1580,7 +1586,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   {isSubmitting ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Salvando no PostgreSQL...
+                      Registrando investigador...
                     </>
                   ) : (
                     <>
@@ -1594,7 +1600,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </footer>
         </main>
         </div>
-      </div>
+      </FadeUp>
     </div>
   );
 };

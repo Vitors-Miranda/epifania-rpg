@@ -191,7 +191,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 className="mt-1.5 w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-brass-400/70 focus:outline-none focus:ring-2 focus:ring-brass-400/15"
               />
               <p className="mt-1.5 text-[11px] text-zinc-500">
-                Prepara o Lobby, o Mapa Tático e os dossiês persistidos no PostgreSQL.
+                Prepara a sala da campanha, o Mapa Tático e os dossiês da equipe.
               </p>
             </div>
 
@@ -350,7 +350,7 @@ export const CampaignHome: React.FC<CampaignHomeProps> = ({
             }`}
           >
             <Database className="h-3.5 w-3.5" />
-            {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
+            {apiError ? 'Sem conexão' : 'Arquivos sincronizados'}
           </span>
 
           <button
@@ -382,14 +382,10 @@ export const CampaignHome: React.FC<CampaignHomeProps> = ({
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
               <div className="text-xs">
                 <p className="text-sm font-semibold">
-                  Servidor local desconectado ({apiError})
+                  Não foi possível acessar os arquivos da Agência
                 </p>
                 <p className="mt-0.5 text-amber-200/80">
-                  Inicie o banco e a API com{' '}
-                  <code className="rounded bg-black/30 px-1.5 py-0.5 font-mono">
-                    npm --prefix server run dev
-                  </code>
-                  .
+                  Verifique sua conexão e tente novamente em alguns instantes.
                 </p>
               </div>
             </div>
@@ -435,7 +431,7 @@ export const CampaignHome: React.FC<CampaignHomeProps> = ({
           <div className="flex min-h-[290px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-zinc-400">
             <div className="flex items-center gap-2.5 text-sm">
               <Loader2 className="h-5 w-5 animate-spin text-brass-400" />
-              <span>Consultando arquivos no PostgreSQL...</span>
+              <span>Consultando os arquivos da Agência...</span>
             </div>
           </div>
         )}

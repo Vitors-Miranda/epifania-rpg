@@ -46,6 +46,7 @@ model Character {
   campaignMembers   CampaignMember[]
   campaignNotes     CampaignNote[]
   campaignInstances CampaignCharacter[] @relation("CampaignCharacterSource")
+  sceneTokens       SceneToken[]
 
   @@map("characters")
 }
@@ -80,6 +81,9 @@ model Campaign {
   grants      PendingGrant[]
   sessions    CampaignSession[]
   tacticalMap TacticalMapState?
+  activeSceneId String? @map("active_scene_id")
+  activeScene TacticalScene? @relation("CampaignActiveScene", fields: [activeSceneId], references: [id], onDelete: SetNull)
+  scenes      TacticalScene[]
   evidenceDocuments EvidenceDocument[]
   evidenceNodes     EvidenceNode[]
   evidenceEdges     EvidenceEdge[]
@@ -198,6 +202,7 @@ model CampaignCharacter {
   members  CampaignMember[]
   sessions CampaignSession[]
   grants   PendingGrant[]
+  sceneTokens SceneToken[] @relation("SceneTokenCampaignCharacter")
 
   @@index([campaignId])
   @@map("campaign_characters")
@@ -411,6 +416,7 @@ model MusicTrack {
   updatedAt    DateTime      @updatedAt @map("updated_at")
 
   activeInStates SystemAudioState[] @relation("ActiveMusicTrack")
+  sceneDefaults  TacticalScene[] @relation("SceneDefaultMusic")
 
   @@map("music_tracks")
 }
@@ -426,6 +432,82 @@ model SystemAudioState {
   activeTrack MusicTrack? @relation("ActiveMusicTrack", fields: [activeTrackId], references: [id], onDelete: SetNull)
 
   @@map("system_audio_state")
+}
+
+enum SceneMusicMode {
+  KEEP
+  DEFAULT
+  TRACK
+  NONE
+}
+
+enum SceneTokenKind {
+  PLAYER
+  NPC
+  OBJECT
+}
+
+/// Cena do Mapa Tático (mapa, grid, fog, desenhos, textos e tokens próprios).
+model TacticalScene {
+  id                   String         @id @default(uuid())
+  campaignId           String         @map("campaign_id")
+  title                String
+  groupName            String?        @map("group_name")
+  sortOrder            Int            @default(0) @map("sort_order")
+  backgroundUrl        String?        @map("background_url")
+  backgroundWidth      Int?           @map("background_width")
+  backgroundHeight     Int?           @map("background_height")
+  backgroundName       String?        @map("background_name")
+  thumbnailUrl         String?        @map("thumbnail_url")
+  gridSize             Int            @default(64) @map("grid_size")
+  gridColor            String         @default("light") @map("grid_color")
+  gridOpacity          Float          @default(0.35) @map("grid_opacity")
+  gridSnap             Boolean        @default(true) @map("grid_snap")
+  gridVisible          Boolean        @default(true) @map("grid_visible")
+  gridMetersPerCell    Float          @default(1.5) @map("grid_meters_per_cell")
+  fogData              Json?          @map("fog_data")
+  startsWithFullFog    Boolean        @default(false) @map("starts_with_full_fog")
+  drawingsData         Json?          @map("drawings_data")
+  textsData            Json?          @map("texts_data")
+  defaultMusicMode     SceneMusicMode @default(KEEP) @map("default_music_mode")
+  defaultTrackId       String?        @map("default_track_id")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+
+  campaign      Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  defaultTrack  MusicTrack?  @relation("SceneDefaultMusic", fields: [defaultTrackId], references: [id], onDelete: SetNull)
+  tokens        SceneToken[]
+  activeInCampaigns Campaign[] @relation("CampaignActiveScene")
+
+  @@index([campaignId])
+  @@map("tactical_scenes")
+}
+
+/// Token posicionado em uma cena (nunca apaga a ficha vinculada).
+model SceneToken {
+  id                   String         @id @default(uuid())
+  sceneId              String         @map("scene_id")
+  characterId          String?        @map("character_id")
+  campaignCharacterId  String?        @map("campaign_character_id")
+  kind                 SceneTokenKind @default(NPC)
+  label                String
+  imageUrl             String?        @map("image_url")
+  x                    Float          @default(0)
+  y                    Float          @default(0)
+  rotation             Float          @default(0)
+  size                 Float          @default(1)
+  isHidden             Boolean        @default(false) @map("is_hidden")
+  isLocked             Boolean        @default(false) @map("is_locked")
+  sortOrder            Int            @default(0) @map("sort_order")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+
+  scene      TacticalScene      @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  character  Character?         @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  campaignCharacter CampaignCharacter? @relation("SceneTokenCampaignCharacter", fields: [campaignCharacterId], references: [id], onDelete: SetNull)
+
+  @@index([sceneId])
+  @@map("scene_tokens")
 }
 
 model CharacterAbility {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   Crown,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { SendGrantModal, type GrantTarget } from './SendGrantModal';
 import { AudioMixer } from './AudioMixer';
+import { PageTransition } from './motion/PageTransition';
 import type { EquipmentItem } from '../types/character';
 import type { SendGrantRequest } from '../types/campaign';
 
@@ -221,28 +223,35 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
           className={`inline-flex shrink-0 items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-wider ${
             apiError ? 'text-amber-300' : 'text-zinc-400'
           }`}
-          title={
-            apiError
-              ? `PostgreSQL offline${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
-              : `PostgreSQL conectado${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
-          }
-        >
-          <Database className="h-3 w-3" />
-          {apiError ? 'PostgreSQL offline' : 'PostgreSQL'}
-        </span>
+            title={
+              apiError
+                ? `Sem conexão${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
+                : `Arquivos sincronizados${typeof npcsCount === 'number' ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}` : ''}`
+            }
+          >
+            <Database className="h-3 w-3" />
+            {apiError ? 'Sem conexão' : 'Sincronizado'}
+          </span>
       </div>
     );
 
     return (
       <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-zinc-950 text-zinc-100">
         <div className="relative min-h-0 w-full flex-1 overflow-hidden">
-          {section === 'map'
-            ? renderMap
-              ? renderMap()
-              : children
-            : renderEvidence
-              ? renderEvidence()
-              : children}
+          <PageTransition
+            routeKey={`master-${section}`}
+            variant="canvas"
+            initial={false}
+            className="h-full w-full"
+          >
+            {section === 'map'
+              ? renderMap
+                ? renderMap()
+                : children
+              : renderEvidence
+                ? renderEvidence()
+                : children}
+          </PageTransition>
         </div>
 
         {/* Menu do Mestre grudado na borda superior, centralizado */}
@@ -256,19 +265,22 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
           </div>
         )}
 
-        {grantModalOpen && (
-          <SendGrantModal
-            campaignName={campaignName}
-            targets={grantTargets}
-            catalogItems={catalogItems}
-            submitting={grantSubmitting}
-            error={grantError}
-            onClose={() => {
-              if (!grantSubmitting) setGrantModalOpen(false);
-            }}
-            onSubmit={handleSubmitGrants}
-          />
-        )}
+        <AnimatePresence>
+          {grantModalOpen && (
+            <SendGrantModal
+              key="send-grant-map"
+              campaignName={campaignName}
+              targets={grantTargets}
+              catalogItems={catalogItems}
+              submitting={grantSubmitting}
+              error={grantError}
+              onClose={() => {
+                if (!grantSubmitting) setGrantModalOpen(false);
+              }}
+              onSubmit={handleSubmitGrants}
+            />
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -323,7 +335,7 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
               }`}
             >
               <Database className="h-3 w-3" />
-              {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
+              {apiError ? 'Sem conexão' : 'Arquivos sincronizados'}
               {typeof npcsCount === 'number' && npcsCount > 0
                 ? ` • ${npcsCount} NPC${npcsCount > 1 ? 's' : ''}`
                 : ''}
@@ -362,19 +374,22 @@ export const MasterWorkspace: React.FC<MasterWorkspaceProps> = ({
         {children}
       </div>
 
-      {grantModalOpen && (
-        <SendGrantModal
-          campaignName={campaignName}
-          targets={grantTargets}
-          catalogItems={catalogItems}
-          submitting={grantSubmitting}
-          error={grantError}
-          onClose={() => {
-            if (!grantSubmitting) setGrantModalOpen(false);
-          }}
-          onSubmit={handleSubmitGrants}
-        />
-      )}
+      <AnimatePresence>
+        {grantModalOpen && (
+          <SendGrantModal
+            key="send-grant-chars"
+            campaignName={campaignName}
+            targets={grantTargets}
+            catalogItems={catalogItems}
+            submitting={grantSubmitting}
+            error={grantError}
+            onClose={() => {
+              if (!grantSubmitting) setGrantModalOpen(false);
+            }}
+            onSubmit={handleSubmitGrants}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 };

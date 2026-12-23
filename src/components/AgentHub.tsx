@@ -19,6 +19,7 @@ import type { Campaign } from '../types/campaign';
 import type { CharacterSheetState } from '../types/character';
 import { isLocalDraftId } from '../utils/localCatalog';
 import { getCampaignArt } from '../utils/campaignArt';
+import { BrassRule, FadeUp, StaggerGroup, StaggerItem } from './motion/MotionPrimitives';
 import {
   calculateDerivedMaximums,
   getFullName,
@@ -93,7 +94,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
   return (
     <div className="mx-auto w-full max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
       {/* Cabeçalho editorial */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <FadeUp distance={12} duration={0.32} className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-brass-400/90">
             {campaignConfig.SETTING_NAME} • {campaignConfig.ERA}
@@ -101,10 +102,11 @@ export const AgentHub: React.FC<AgentHubProps> = ({
           <h1 className="mt-1.5 font-editorial text-3xl font-semibold tracking-tight text-white sm:text-4xl">
             Personagens
           </h1>
+          <BrassRule className="mt-2 max-w-[180px]" delay={0.1} />
           <p className="mt-1.5 max-w-2xl text-sm text-zinc-400">
-            Crie, edite e gerencie personagens sem vínculo com uma campanha. Com
-            o servidor disponível as fichas ficam salvas no backend; sem conexão,
-            viram rascunhos locais neste navegador.
+            Crie, edite e gerencie personagens sem vínculo com uma campanha.
+            Suas fichas ficam salvas automaticamente para todas as sessões; sem
+            conexão, os rascunhos permanecem guardados neste navegador.
           </p>
         </div>
 
@@ -119,9 +121,9 @@ export const AgentHub: React.FC<AgentHubProps> = ({
             <Database className="h-3.5 w-3.5" />
             {apiError
               ? usingLocalCache
-                ? 'Cache local (PostgreSQL offline)'
-                : 'PostgreSQL offline'
-              : 'PostgreSQL conectado'}
+                ? 'Salvos neste navegador (sem conexão)'
+                : 'Sem conexão'
+              : 'Arquivos sincronizados'}
           </span>
           <button
             type="button"
@@ -142,7 +144,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
             Novo Personagem
           </button>
         </div>
-      </div>
+      </FadeUp>
 
       {/* Resumo do arquivo */}
       <div className="mb-6 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
@@ -163,16 +165,13 @@ export const AgentHub: React.FC<AgentHubProps> = ({
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
               <div className="space-y-1 text-xs">
                 <p className="text-sm font-semibold">
-                  Não foi possível conectar à API local ({apiError})
+                  Não foi possível acessar os arquivos da Agência
                 </p>
                 <p className="text-amber-200/80">
                   {usingLocalCache
-                    ? 'Mostrando os Agentes do cache local. Crie ou altere fichas quando o servidor voltar.'
-                    : 'Suba o banco e o servidor backend para carregar e salvar Agentes.'}
+                    ? 'Mostrando os agentes guardados neste navegador. Crie ou altere fichas quando a conexão retornar.'
+                    : 'Verifique sua conexão e tente novamente em alguns instantes para carregar e salvar agentes.'}
                 </p>
-                <pre className="mt-2 overflow-x-auto rounded-lg bg-black/40 px-3 py-2 font-mono text-[11px] text-amber-100">
-                  docker compose up -d &amp;&amp; npm --prefix server run db:setup &amp;&amp; npm --prefix server run dev
-                </pre>
               </div>
             </div>
             <button
@@ -197,31 +196,35 @@ export const AgentHub: React.FC<AgentHubProps> = ({
         </div>
       )}
 
-      <div className="epi-stagger grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+      <StaggerGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {/* Criar novo Agente (card pontilhado) */}
-        <button
-          type="button"
-          disabled={busyAgentId !== null || Boolean(apiError && usingLocalCache)}
-          onClick={onCreateAgent}
-          className={`${readOnly ? 'hidden' : 'epi-hover-card epi-hover-card--sm group flex'} min-h-[290px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-60`}
-        >
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-brass-400/30 bg-brass-500/10 text-brass-300 shadow-sm transition group-hover:scale-105 group-hover:bg-brass-500/20">
-            <Plus className="h-7 w-7" />
-          </div>
-          <span className="font-editorial text-xl font-semibold text-white">
-            + Criar Novo Investigador
-          </span>
-          <p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400">
-            Criação guiada em 6 etapas: Identificação, 14 pts de Atributos, até
-            10 pts de Perícias, Especialidades/Dons, Equipamento e Revisão.
-          </p>
-        </button>
+        {!readOnly && (
+          <StaggerItem index={0} liftOnHover>
+            <button
+              type="button"
+              disabled={busyAgentId !== null || Boolean(apiError && usingLocalCache)}
+              onClick={onCreateAgent}
+              className="epi-hover-card epi-hover-card--sm group flex min-h-[290px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-brass-400/30 bg-brass-500/10 text-brass-300 shadow-sm transition group-hover:scale-105 group-hover:bg-brass-500/20">
+                <Plus className="h-7 w-7" />
+              </div>
+              <span className="font-editorial text-xl font-semibold text-white">
+                + Criar Novo Investigador
+              </span>
+              <p className="mt-2 max-w-xs text-xs leading-relaxed text-zinc-400">
+                Criação guiada em 6 etapas: Identificação, 14 pts de Atributos, até
+                10 pts de Perícias, Especialidades/Dons, Equipamento e Revisão.
+              </p>
+            </button>
+          </StaggerItem>
+        )}
 
         {isLoading && agents.length === 0 && (
           <div className="flex min-h-[290px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-zinc-400">
             <div className="flex items-center gap-2.5 text-sm">
               <Loader2 className="h-5 w-5 animate-spin text-brass-400" />
-              <span>Consultando arquivos no PostgreSQL...</span>
+              <span>Consultando os arquivos da Agência...</span>
             </div>
           </div>
         )}
@@ -238,7 +241,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
           </div>
         )}
 
-        {agents.map((agent) => {
+        {agents.map((agent, idx) => {
           const agentId = agent.id ?? '';
           const fullName = getFullName(
             agent.identity.firstName,
@@ -257,8 +260,12 @@ export const AgentHub: React.FC<AgentHubProps> = ({
           const art = getCampaignArt(agentId || fullName);
 
           return (
-            <div
+            <StaggerItem
               key={agentId || fullName}
+              index={idx + 1}
+              liftOnHover
+            >
+            <div
               role="button"
               tabIndex={0}
               aria-busy={isBusy}
@@ -448,7 +455,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                           {isDraft && onPublishDraft && !apiError && (
                             <button
                               type="button"
-                              title="Enviar rascunho ao servidor"
+                              title="Enviar rascunho aos arquivos da Agência"
                               disabled={busyAgentId !== null}
                               onClick={(event) => {
                                 event.stopPropagation();
@@ -490,9 +497,10 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                 </div>
               </div>
             </div>
+            </StaggerItem>
           );
         })}
-      </div>
+      </StaggerGroup>
     </div>
   );
 };

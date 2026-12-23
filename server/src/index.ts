@@ -14,6 +14,8 @@ import {
   MusicCategory,
   Prisma,
   PrismaClient,
+  SceneMusicMode,
+  SceneTokenKind,
 } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -165,7 +167,9 @@ function broadcastCampaignEvent(
     | 'characters_updated'
     | 'gm_updated'
     | 'grants_updated'
-    | 'evidence_updated',
+    | 'evidence_updated'
+    | 'scene:changed'
+    | 'scene_updated',
   data: unknown
 ) {
   const clients = campaignStreams.get(campaignId);
@@ -1407,7 +1411,21 @@ app.post('/api/campaigns', requireMaster, async (req, res) => {
         include: CAMPAIGN_INCLUDE,
       });
 
-      return { campaign } as const;
+      const firstScene = await tx.tacticalScene.create({
+        data: {
+          campaignId: campaign.id,
+          title: 'Cena 01 — Principal',
+          groupName: 'Ato I',
+          sortOrder: 0,
+        },
+      });
+      const linked = await tx.campaign.update({
+        where: { id: campaign.id },
+        data: { activeSceneId: firstScene.id },
+        include: CAMPAIGN_INCLUDE,
+      });
+
+      return { campaign: linked } as const;
     });
 
     res.status(201).json(formatCampaignResponse(result.campaign, sessionId));
@@ -4777,6 +4795,1037 @@ app.get('/api/audio/tracks/:trackId/stream', async (req, res) => {
     if (!res.headersSent) {
       res.status(500).json({ error: 'Falha ao transmitir a música.' });
     }
+  }
+});
+
+// ============================================================================
+// SISTEMA DE CENAS DO MAPA TÁTICO (TacticalScene + SceneToken)
+// ============================================================================
+const SCENES_DIR = path.join(UPLOADS_ROOT, 'scenes');
+fs.mkdirSync(SCENES_DIR, { recursive: true });
+const SCENE_IMAGE_MIME_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+};
+const SCENE_IMAGE_EXT_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+};
+const sceneUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, SCENES_DIR),
+    filename: (_req, file, cb) => {
+      const ext = SCENE_IMAGE_MIME_EXT[file.mimetype] || '.png';
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!SCENE_IMAGE_MIME_EXT[file.mimetype]) {
+      cb(new Error('Tipo de imagem não permitido. Use PNG, JPG ou WebP.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+function sceneSingleUpload(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  sceneUpload.single('background')(req, res, (err: unknown) => {
+    if (err) {
+      const isSize =
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+      res.status(isSize ? 413 : 400).json({
+        error: isSize
+          ? 'Imagem muito grande (máximo 15 MB).'
+          : err instanceof Error
+            ? err.message
+            : 'Falha no upload da imagem.',
+      });
+      return;
+    }
+    next();
+  });
+}
+
+type SceneWithTokens = Prisma.TacticalSceneGetPayload<{
+  include: { tokens: true };
+}>;
+type SceneTokenRow = SceneWithTokens['tokens'][number];
+
+function formatSceneToken(t: SceneTokenRow) {
+  return {
+    id: t.id,
+    sceneId: t.sceneId,
+    characterId: t.characterId,
+    campaignCharacterId: t.campaignCharacterId,
+    kind: t.kind,
+    label: t.label,
+    imageUrl: t.imageUrl,
+    x: t.x,
+    y: t.y,
+    rotation: t.rotation,
+    size: t.size,
+    isHidden: t.isHidden,
+    isLocked: t.isLocked,
+    sortOrder: t.sortOrder,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  };
+}
+
+function formatScene(
+  scene: SceneWithTokens,
+  options?: { activeSceneId?: string | null; hideHiddenTokens?: boolean; tokenCount?: number }
+) {
+  const tokens = options?.hideHiddenTokens
+    ? scene.tokens.filter((t) => !t.isHidden)
+    : scene.tokens;
+  return {
+    id: scene.id,
+    campaignId: scene.campaignId,
+    title: scene.title,
+    groupName: scene.groupName,
+    sortOrder: scene.sortOrder,
+    backgroundUrl: scene.backgroundUrl,
+    backgroundWidth: scene.backgroundWidth,
+    backgroundHeight: scene.backgroundHeight,
+    backgroundName: scene.backgroundName,
+    thumbnailUrl: scene.thumbnailUrl || scene.backgroundUrl,
+    gridSize: scene.gridSize,
+    gridColor: scene.gridColor,
+    gridOpacity: scene.gridOpacity,
+    gridSnap: scene.gridSnap,
+    gridVisible: scene.gridVisible,
+    gridMetersPerCell: scene.gridMetersPerCell,
+    fogData: scene.fogData,
+    startsWithFullFog: scene.startsWithFullFog,
+    drawingsData: scene.drawingsData,
+    textsData: scene.textsData,
+    defaultMusicMode: scene.defaultMusicMode,
+    defaultTrackId: scene.defaultTrackId,
+    isActive:
+      options?.activeSceneId !== undefined
+        ? options.activeSceneId === scene.id
+        : undefined,
+    tokenCount: options?.tokenCount ?? scene.tokens.length,
+    tokens: tokens
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime())
+      .map(formatSceneToken),
+    createdAt: scene.createdAt.toISOString(),
+    updatedAt: scene.updatedAt.toISOString(),
+  };
+}
+
+function sceneFogFromLegacy(state: Record<string, unknown>, startsWithFullFog: boolean) {
+  const fog = state.fog;
+  if (fog && typeof fog === 'object') return fog as Prisma.InputJsonValue;
+  return {
+    baseState: startsWithFullFog ? 'covered' : 'clear',
+    brushMode: 'hide',
+    brushRadius: 72,
+    strokes: [],
+  } as Prisma.InputJsonValue;
+}
+
+/**
+ * Garante que a campanha tenha ao menos uma cena e uma cena ativa.
+ * Se ainda não houver cenas, converte o mapa legado (TacticalMapState) em
+ * "Cena 01 — Principal" sem perder fundo, grid, fog, desenhos, textos e tokens.
+ */
+async function ensureCampaignScenes(campaignId: string): Promise<string | null> {
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    select: {
+      id: true,
+      activeSceneId: true,
+      tacticalMap: true,
+      scenes: {
+        select: { id: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      },
+    },
+  });
+  if (!campaign) return null;
+
+  if (campaign.scenes.length === 0) {
+    const raw = (campaign.tacticalMap?.stateJson ?? DEFAULT_TACTICAL_MAP_JSON) as Record<
+      string,
+      unknown
+    >;
+    const state: Record<string, unknown> = raw && typeof raw === 'object' ? raw : {};
+    const bg = (state.background ?? null) as
+      | { imageUrl?: string; fileName?: string; width?: number; height?: number }
+      | null;
+    const grid = (state.grid ?? {}) as Record<string, unknown>;
+    const fog = sceneFogFromLegacy(state, false);
+    const rawTokens = Array.isArray(state.tokens) ? state.tokens : [];
+    const created = await prisma.tacticalScene.create({
+      data: {
+        campaignId,
+        title: 'Cena 01 — Principal',
+        groupName: 'Ato I',
+        sortOrder: 0,
+        backgroundUrl: bg?.imageUrl ?? null,
+        backgroundWidth: typeof bg?.width === 'number' ? Math.round(bg.width) : null,
+        backgroundHeight: typeof bg?.height === 'number' ? Math.round(bg.height) : null,
+        backgroundName: bg?.fileName ?? null,
+        gridSize: typeof grid.cellSize === 'number' ? grid.cellSize : 64,
+        gridColor: typeof grid.color === 'string' ? grid.color : 'light',
+        gridOpacity: typeof grid.opacity === 'number' ? grid.opacity : 0.35,
+        gridSnap: typeof grid.snapToGrid === 'boolean' ? grid.snapToGrid : true,
+        gridVisible: typeof grid.visible === 'boolean' ? grid.visible : true,
+        gridMetersPerCell:
+          typeof grid.metersPerCell === 'number' ? grid.metersPerCell : 1.5,
+        fogData: fog,
+        startsWithFullFog: false,
+        drawingsData: {
+          strokes: Array.isArray(state.freehandStrokes) ? state.freehandStrokes : [],
+          config: state.drawConfig ?? null,
+        } as Prisma.InputJsonValue,
+        textsData: {
+          annotations: Array.isArray(state.textAnnotations) ? state.textAnnotations : [],
+          config: state.textToolConfig ?? null,
+        } as Prisma.InputJsonValue,
+        tokens: {
+          create: rawTokens
+            .filter((t): t is Record<string, unknown> => Boolean(t) && typeof t === 'object')
+            .map((t, index) => ({
+              kind: 'NPC' as SceneTokenKind,
+              label: String(t.name ?? t.label ?? `Token ${index + 1}`),
+              imageUrl: typeof t.imageUrl === 'string' && t.imageUrl ? t.imageUrl : null,
+              x: typeof t.x === 'number' ? t.x : 0,
+              y: typeof t.y === 'number' ? t.y : 0,
+              rotation: typeof t.rotation === 'number' ? t.rotation : 0,
+              size: typeof t.sizeInCells === 'number' ? t.sizeInCells : 1,
+              isHidden: Boolean(t.isHidden),
+              isLocked: Boolean(t.isLocked),
+              sortOrder: index,
+            })),
+        },
+      },
+      include: { tokens: true },
+    });
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { activeSceneId: created.id },
+    });
+    return created.id;
+  }
+
+  const activeOk = campaign.scenes.some((s) => s.id === campaign.activeSceneId);
+  if (!activeOk) {
+    const fallback = campaign.scenes[0].id;
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { activeSceneId: fallback },
+    });
+    return fallback;
+  }
+  return campaign.activeSceneId;
+}
+
+const SCENE_MUSIC_MODES = new Set<string>(['KEEP', 'DEFAULT', 'TRACK', 'NONE']);
+const SCENE_TOKEN_KINDS = new Set<string>(['PLAYER', 'NPC', 'OBJECT']);
+
+async function applySceneMusicToTable(scene: {
+  defaultMusicMode: SceneMusicMode;
+  defaultTrackId: string | null;
+}) {
+  if (scene.defaultMusicMode === SceneMusicMode.KEEP) return;
+  let activeMode: ActiveMusicMode = ActiveMusicMode.DEFAULT;
+  let activeTrackId: string | null = null;
+  if (scene.defaultMusicMode === SceneMusicMode.NONE) {
+    activeMode = ActiveMusicMode.NONE;
+  } else if (
+    scene.defaultMusicMode === SceneMusicMode.TRACK &&
+    scene.defaultTrackId
+  ) {
+    const track = await prisma.musicTrack.findUnique({
+      where: { id: scene.defaultTrackId },
+    });
+    if (track) {
+      activeMode = ActiveMusicMode.TRACK;
+      activeTrackId = track.id;
+    }
+  }
+  await prisma.systemAudioState.upsert({
+    where: { id: 'global' },
+    create: { id: 'global', activeMode, activeTrackId },
+    update: { activeMode, activeTrackId },
+  });
+}
+
+async function touchSceneUpdatedAt(sceneId: string) {
+  await prisma.tacticalScene
+    .update({ where: { id: sceneId }, data: { updatedAt: new Date() } })
+    .catch(() => undefined);
+}
+
+async function broadcastSceneUpdated(sceneId: string) {
+  const scene = await prisma.tacticalScene.findUnique({
+    where: { id: sceneId },
+    select: { id: true, campaignId: true },
+  });
+  if (!scene) return;
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: scene.campaignId },
+    select: { activeSceneId: true },
+  });
+  if (campaign?.activeSceneId === scene.id) {
+    broadcastCampaignEvent(scene.campaignId, 'scene_updated', {
+      sceneId: scene.id,
+    });
+  }
+}
+
+// Serve imagens de cena enviadas por upload (nome UUID não adivinhável).
+app.get('/api/scene-assets/:fileName', (req, res) => {
+  const fileName = path.basename(String(req.params.fileName || ''));
+  const absPath = path.join(SCENES_DIR, fileName);
+  if (!fileName || !fs.existsSync(absPath)) {
+    res.status(404).json({ error: 'Imagem não encontrada.' });
+    return;
+  }
+  const mime = SCENE_IMAGE_EXT_MIME[path.extname(absPath).toLowerCase()];
+  if (!mime) {
+    res.status(404).json({ error: 'Imagem não encontrada.' });
+    return;
+  }
+  res.setHeader('Content-Type', mime);
+  res.sendFile(absPath, (err) => {
+    if (err && !res.headersSent) res.status(404).end();
+  });
+});
+
+// Lista todas as cenas da campanha (Mestre).
+app.get('/api/campaigns/:id/scenes', requireMaster, async (req, res) => {
+  try {
+    const campaignId = String(req.params.id);
+    const exists = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true },
+    });
+    if (!exists) {
+      res.status(404).json({ error: 'Campanha não encontrada.' });
+      return;
+    }
+    const activeSceneId = await ensureCampaignScenes(campaignId);
+    const scenes = await prisma.tacticalScene.findMany({
+      where: { campaignId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { tokens: true },
+    });
+    res.json({
+      activeSceneId,
+      scenes: scenes.map((s) => {
+        const formatted = formatScene(s, { activeSceneId });
+        return { ...formatted, tokens: undefined, tokenCount: s.tokens.length };
+      }),
+    });
+  } catch (error) {
+    console.error('Erro ao listar cenas:', error);
+    res.status(500).json({ error: 'Falha ao listar cenas.' });
+  }
+});
+
+// Cria uma cena (aceita upload opcional de imagem no campo `background`).
+app.post(
+  '/api/campaigns/:id/scenes',
+  requireMaster,
+  sceneSingleUpload,
+  async (req, res) => {
+    try {
+      const campaignId = String(req.params.id);
+      const campaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { id: true, activeSceneId: true, _count: { select: { scenes: true } } },
+      });
+      if (!campaign) {
+        res.status(404).json({ error: 'Campanha não encontrada.' });
+        return;
+      }
+      const body = req.body ?? {};
+      const file = req.file;
+      const maxSort = await prisma.tacticalScene.aggregate({
+        where: { campaignId },
+        _max: { sortOrder: true },
+      });
+      const sortOrder =
+        typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+          ? Math.round(body.sortOrder)
+          : (maxSort._max.sortOrder ?? -1) + 1;
+      const title =
+        String(body.title ?? '').trim() ||
+        `Cena ${String(campaign._count.scenes + 1).padStart(2, '0')}`;
+      const startsWithFullFog =
+        body.startsWithFullFog === true || body.startsWithFullFog === 'true';
+      const parseNumber = (value: unknown, fallback: number) => {
+        const n = typeof value === 'number' ? value : Number(value);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const parseBool = (value: unknown, fallback: boolean) => {
+        if (typeof value === 'boolean') return value;
+        if (value === 'true') return true;
+        if (value === 'false') return false;
+        return fallback;
+      };
+      const musicMode = SCENE_MUSIC_MODES.has(String(body.defaultMusicMode))
+        ? (String(body.defaultMusicMode) as SceneMusicMode)
+        : SceneMusicMode.KEEP;
+      const defaultTrackId =
+        musicMode === SceneMusicMode.TRACK && body.defaultTrackId
+          ? String(body.defaultTrackId)
+          : null;
+      const grid = (body.grid && typeof body.grid === 'object' ? body.grid : {}) as Record<
+        string,
+        unknown
+      >;
+      const bgFromBridge = body.backgroundUrl ? String(body.backgroundUrl) : null;
+      const backgroundUrl = file
+        ? `/api/scene-assets/${file.filename}`
+        : bgFromBridge;
+
+      const created = await prisma.tacticalScene.create({
+        data: {
+          campaignId,
+          title,
+          groupName: body.groupName ? String(body.groupName).trim() || null : null,
+          sortOrder,
+          backgroundUrl,
+          backgroundWidth: body.backgroundWidth != null ? Math.round(parseNumber(body.backgroundWidth, 0)) || null : null,
+          backgroundHeight: body.backgroundHeight != null ? Math.round(parseNumber(body.backgroundHeight, 0)) || null : null,
+          backgroundName: body.backgroundName ? String(body.backgroundName) : null,
+          thumbnailUrl: body.thumbnailUrl ? String(body.thumbnailUrl) : null,
+          gridSize: Math.max(16, Math.round(parseNumber(body.gridSize ?? grid.cellSize, 64))),
+          gridColor: String(body.gridColor ?? grid.color ?? 'light') === 'dark' ? 'dark' : 'light',
+          gridOpacity: Math.min(1, Math.max(0, parseNumber(body.gridOpacity ?? grid.opacity, 0.35))),
+          gridSnap: parseBool(body.gridSnap ?? grid.snapToGrid, true),
+          gridVisible: parseBool(body.gridVisible ?? grid.visible, true),
+          gridMetersPerCell: Math.max(0.1, parseNumber(body.gridMetersPerCell ?? grid.metersPerCell, 1.5)),
+          startsWithFullFog,
+          fogData: (body.fogData ?? {
+            baseState: startsWithFullFog ? 'covered' : 'clear',
+            brushMode: 'hide',
+            brushRadius: 72,
+            strokes: [],
+          }) as Prisma.InputJsonValue,
+          drawingsData: (body.drawingsData ?? { strokes: [], config: null }) as Prisma.InputJsonValue,
+          textsData: (body.textsData ?? { annotations: [], config: null }) as Prisma.InputJsonValue,
+          defaultMusicMode: musicMode,
+          defaultTrackId,
+        },
+        include: { tokens: true },
+      });
+
+      let activeSceneId = campaign.activeSceneId;
+      if (!activeSceneId) {
+        activeSceneId = created.id;
+        await prisma.campaign.update({
+          where: { id: campaignId },
+          data: { activeSceneId },
+        });
+      }
+
+      res.status(201).json(formatScene(created, { activeSceneId }));
+    } catch (error) {
+      console.error('Erro ao criar cena:', error);
+      res.status(500).json({ error: 'Falha ao criar cena.' });
+    }
+  }
+);
+
+// Cena ativa (Jogador e Mestre). Tokens ocultos só saem com cookie de Mestre.
+app.get('/api/campaigns/:id/scenes/active', async (req, res) => {
+  try {
+    const campaignId = String(req.params.id);
+    const access = await resolveCampaignAccess(campaignId, req);
+    if (!access.ok) {
+      res.status(access.status).json({ error: access.error });
+      return;
+    }
+    const activeSceneId = await ensureCampaignScenes(campaignId);
+    if (!activeSceneId) {
+      res.status(404).json({ error: 'Nenhuma cena disponível.' });
+      return;
+    }
+    const scene = await prisma.tacticalScene.findUnique({
+      where: { id: activeSceneId },
+      include: { tokens: true },
+    });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena ativa não encontrada.' });
+      return;
+    }
+    const isMasterCookie = isAdminRequest(req);
+    res.json(
+      formatScene(scene, {
+        activeSceneId,
+        hideHiddenTokens: !isMasterCookie,
+      })
+    );
+  } catch (error) {
+    console.error('Erro ao carregar cena ativa:', error);
+    res.status(500).json({ error: 'Falha ao carregar cena ativa.' });
+  }
+});
+
+// Cena completa para edição em bastidores (Mestre).
+app.get('/api/scenes/:sceneId', requireMaster, async (req, res) => {
+  try {
+    const scene = await prisma.tacticalScene.findUnique({
+      where: { id: String(req.params.sceneId) },
+      include: { tokens: true },
+    });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: scene.campaignId },
+      select: { activeSceneId: true },
+    });
+    res.json(formatScene(scene, { activeSceneId: campaign?.activeSceneId ?? null }));
+  } catch (error) {
+    console.error('Erro ao carregar cena:', error);
+    res.status(500).json({ error: 'Falha ao carregar cena.' });
+  }
+});
+
+// Edita metadados/mapa/fog/desenhos/textos/grid/música da cena (Mestre).
+app.patch('/api/scenes/:sceneId', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const existing = await prisma.tacticalScene.findUnique({ where: { id: sceneId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const data: Prisma.TacticalSceneUpdateInput = {};
+    if (typeof body.title === 'string') {
+      const title = body.title.trim();
+      if (title) data.title = title;
+    }
+    if (body.groupName !== undefined) {
+      data.groupName = body.groupName ? String(body.groupName).trim() || null : null;
+    }
+    if (body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))) {
+      data.sortOrder = Math.round(Number(body.sortOrder));
+    }
+    if (body.backgroundUrl !== undefined) {
+      data.backgroundUrl = body.backgroundUrl ? String(body.backgroundUrl) : null;
+    }
+    if (body.backgroundWidth !== undefined) {
+      const n = Number(body.backgroundWidth);
+      data.backgroundWidth = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+    }
+    if (body.backgroundHeight !== undefined) {
+      const n = Number(body.backgroundHeight);
+      data.backgroundHeight = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+    }
+    if (body.backgroundName !== undefined) {
+      data.backgroundName = body.backgroundName ? String(body.backgroundName) : null;
+    }
+    if (body.thumbnailUrl !== undefined) {
+      data.thumbnailUrl = body.thumbnailUrl ? String(body.thumbnailUrl) : null;
+    }
+    if (body.gridSize !== undefined && Number.isFinite(Number(body.gridSize))) {
+      data.gridSize = Math.max(16, Math.round(Number(body.gridSize)));
+    }
+    if (body.gridColor !== undefined) {
+      data.gridColor = String(body.gridColor) === 'dark' ? 'dark' : 'light';
+    }
+    if (body.gridOpacity !== undefined && Number.isFinite(Number(body.gridOpacity))) {
+      data.gridOpacity = Math.min(1, Math.max(0, Number(body.gridOpacity)));
+    }
+    if (body.gridSnap !== undefined) data.gridSnap = Boolean(body.gridSnap);
+    if (body.gridVisible !== undefined) data.gridVisible = Boolean(body.gridVisible);
+    if (body.gridMetersPerCell !== undefined && Number.isFinite(Number(body.gridMetersPerCell))) {
+      data.gridMetersPerCell = Math.max(0.1, Number(body.gridMetersPerCell));
+    }
+    if (body.fogData !== undefined) {
+      data.fogData = body.fogData as Prisma.InputJsonValue;
+    }
+    if (body.startsWithFullFog !== undefined) {
+      data.startsWithFullFog = Boolean(body.startsWithFullFog);
+    }
+    if (body.drawingsData !== undefined) {
+      data.drawingsData = body.drawingsData as Prisma.InputJsonValue;
+    }
+    if (body.textsData !== undefined) {
+      data.textsData = body.textsData as Prisma.InputJsonValue;
+    }
+    if (body.defaultMusicMode !== undefined) {
+      const mode = String(body.defaultMusicMode);
+      if (!SCENE_MUSIC_MODES.has(mode)) {
+        res.status(400).json({ error: 'Modo de música inválido.' });
+        return;
+      }
+      data.defaultMusicMode = mode as SceneMusicMode;
+    }
+    if (body.defaultTrackId !== undefined) {
+      if (body.defaultTrackId) {
+        const track = await prisma.musicTrack.findUnique({
+          where: { id: String(body.defaultTrackId) },
+          select: { id: true },
+        });
+        data.defaultTrack = track ? { connect: { id: track.id } } : { disconnect: true };
+      } else {
+        data.defaultTrack = { disconnect: true };
+      }
+    }
+    const updated = await prisma.tacticalScene.update({
+      where: { id: sceneId },
+      data,
+      include: { tokens: true },
+    });
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: existing.campaignId },
+      select: { activeSceneId: true },
+    });
+    if (campaign?.activeSceneId === updated.id) {
+      broadcastCampaignEvent(existing.campaignId, 'scene_updated', {
+        sceneId: updated.id,
+      });
+    }
+    res.json(formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
+  } catch (error) {
+    console.error('Erro ao editar cena:', error);
+    res.status(500).json({ error: 'Falha ao editar cena.' });
+  }
+});
+
+// Duplica a cena inteira (mapa, grid, fog, desenhos, textos, música e tokens).
+app.post('/api/scenes/:sceneId/duplicate', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const source = await prisma.tacticalScene.findUnique({
+      where: { id: sceneId },
+      include: { tokens: true },
+    });
+    if (!source) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const maxSort = await prisma.tacticalScene.aggregate({
+      where: { campaignId: source.campaignId },
+      _max: { sortOrder: true },
+    });
+    const copy = await prisma.tacticalScene.create({
+      data: {
+        campaignId: source.campaignId,
+        title: `${source.title} (Cópia)`,
+        groupName: source.groupName,
+        sortOrder: (maxSort._max.sortOrder ?? source.sortOrder) + 1,
+        backgroundUrl: source.backgroundUrl,
+        backgroundWidth: source.backgroundWidth,
+        backgroundHeight: source.backgroundHeight,
+        backgroundName: source.backgroundName,
+        thumbnailUrl: source.thumbnailUrl,
+        gridSize: source.gridSize,
+        gridColor: source.gridColor,
+        gridOpacity: source.gridOpacity,
+        gridSnap: source.gridSnap,
+        gridVisible: source.gridVisible,
+        gridMetersPerCell: source.gridMetersPerCell,
+        fogData: source.fogData ? (source.fogData as Prisma.InputJsonValue) : undefined,
+        startsWithFullFog: source.startsWithFullFog,
+        drawingsData: source.drawingsData ? (source.drawingsData as Prisma.InputJsonValue) : undefined,
+        textsData: source.textsData ? (source.textsData as Prisma.InputJsonValue) : undefined,
+        defaultMusicMode: source.defaultMusicMode,
+        defaultTrackId: source.defaultTrackId,
+        tokens: {
+          create: source.tokens.map((t, index) => ({
+            characterId: t.characterId,
+            campaignCharacterId: t.campaignCharacterId,
+            kind: t.kind,
+            label: t.label,
+            imageUrl: t.imageUrl,
+            x: t.x,
+            y: t.y,
+            rotation: t.rotation,
+            size: t.size,
+            isHidden: t.isHidden,
+            isLocked: t.isLocked,
+            sortOrder: index,
+          })),
+        },
+      },
+      include: { tokens: true },
+    });
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: source.campaignId },
+      select: { activeSceneId: true },
+    });
+    res.status(201).json(formatScene(copy, { activeSceneId: campaign?.activeSceneId ?? null }));
+  } catch (error) {
+    console.error('Erro ao duplicar cena:', error);
+    res.status(500).json({ error: 'Falha ao duplicar cena.' });
+  }
+});
+
+// Reseta o Fog of War apenas desta cena (cover = cobrir tudo, reveal = revelar tudo).
+app.post('/api/scenes/:sceneId/reset-fog', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const existing = await prisma.tacticalScene.findUnique({ where: { id: sceneId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const mode = String(req.body?.mode ?? req.body?.fogMode ?? 'cover');
+    const cover = mode === 'cover' || mode === 'hide' || mode === 'covered';
+    const fogData = {
+      baseState: cover ? 'covered' : 'clear',
+      brushMode: 'hide',
+      brushRadius: 72,
+      strokes: [],
+    };
+    const updated = await prisma.tacticalScene.update({
+      where: { id: sceneId },
+      data: { fogData: fogData as Prisma.InputJsonValue },
+      include: { tokens: true },
+    });
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: existing.campaignId },
+      select: { activeSceneId: true },
+    });
+    if (campaign?.activeSceneId === updated.id) {
+      broadcastCampaignEvent(existing.campaignId, 'scene_updated', {
+        sceneId: updated.id,
+      });
+    }
+    res.json(formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
+  } catch (error) {
+    console.error('Erro ao resetar fog:', error);
+    res.status(500).json({ error: 'Falha ao resetar Fog of War.' });
+  }
+});
+
+// Exclui a cena (nunca deixa a campanha sem cena; fallback para a primeira restante).
+app.delete('/api/scenes/:sceneId', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const scene = await prisma.tacticalScene.findUnique({ where: { id: sceneId } });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const count = await prisma.tacticalScene.count({
+      where: { campaignId: scene.campaignId },
+    });
+    if (count <= 1) {
+      res.status(400).json({
+        error: 'Não é possível excluir a última cena da campanha.',
+      });
+      return;
+    }
+    await prisma.tacticalScene.delete({ where: { id: sceneId } });
+    const remaining = await prisma.tacticalScene.findMany({
+      where: { campaignId: scene.campaignId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { tokens: true },
+    });
+    let activeSceneId: string;
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: scene.campaignId },
+      select: { activeSceneId: true },
+    });
+    const stillActive = remaining.some((s) => s.id === campaign?.activeSceneId);
+    activeSceneId = stillActive ? campaign!.activeSceneId! : remaining[0].id;
+    if (activeSceneId !== campaign?.activeSceneId) {
+      await prisma.campaign.update({
+        where: { id: scene.campaignId },
+        data: { activeSceneId },
+      });
+      broadcastCampaignEvent(scene.campaignId, 'scene:changed', {
+        campaignId: scene.campaignId,
+        sceneId: activeSceneId,
+        activeSceneId,
+      });
+    }
+    res.json({ deletedId: sceneId, activeSceneId });
+  } catch (error) {
+    console.error('Erro ao excluir cena:', error);
+    res.status(500).json({ error: 'Falha ao excluir cena.' });
+  }
+});
+
+// Ativa a cena para a mesa inteira (aplica música e emite scene:changed).
+app.post('/api/campaigns/:id/scenes/:sceneId/activate', requireMaster, async (req, res) => {
+  try {
+    const campaignId = String(req.params.id);
+    const sceneId = String(req.params.sceneId);
+    const scene = await prisma.tacticalScene.findFirst({
+      where: { id: sceneId, campaignId },
+      include: { tokens: true },
+    });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena não encontrada nesta campanha.' });
+      return;
+    }
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { activeSceneId: sceneId },
+    });
+    await applySceneMusicToTable(scene);
+    broadcastCampaignEvent(campaignId, 'scene:changed', {
+      campaignId,
+      sceneId,
+      activeSceneId: sceneId,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({
+      campaignId,
+      activeSceneId: sceneId,
+      scene: formatScene(scene, { activeSceneId: sceneId }),
+    });
+  } catch (error) {
+    console.error('Erro ao ativar cena:', error);
+    res.status(500).json({ error: 'Falha ao ativar cena.' });
+  }
+});
+
+// Cria token na cena. NPCs recebem numeração automática (ex.: Cultista 1, 2...).
+app.post('/api/scenes/:sceneId/tokens', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const scene = await prisma.tacticalScene.findUnique({
+      where: { id: sceneId },
+      include: { tokens: true },
+    });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const kindRaw = String(body.kind ?? 'NPC');
+    const kind = (SCENE_TOKEN_KINDS.has(kindRaw) ? kindRaw : 'NPC') as SceneTokenKind;
+    let characterId: string | null = null;
+    let campaignCharacterId: string | null = null;
+    if (body.characterId) {
+      const ch = await prisma.character.findUnique({
+        where: { id: String(body.characterId) },
+        select: { id: true },
+      });
+      if (ch) characterId = ch.id;
+    }
+    if (body.campaignCharacterId) {
+      const cc = await prisma.campaignCharacter.findFirst({
+        where: { id: String(body.campaignCharacterId), campaignId: scene.campaignId },
+        select: { id: true, sourceCharacterId: true },
+      });
+      if (cc) {
+        campaignCharacterId = cc.id;
+        if (!characterId && cc.sourceCharacterId) characterId = cc.sourceCharacterId;
+      }
+    }
+    let label = String(body.label ?? '').trim();
+    if (!label) {
+      if (campaignCharacterId) {
+        const cc = await prisma.campaignCharacter.findUnique({
+          where: { id: campaignCharacterId },
+          select: { firstName: true, lastName: true },
+        });
+        label = [cc?.firstName, cc?.lastName].filter(Boolean).join(' ').trim();
+      }
+      if (!label) label = kind === 'PLAYER' ? 'Investigador' : kind === 'OBJECT' ? 'Objeto' : 'NPC';
+    }
+    if (kind === SceneTokenKind.NPC) {
+      const base = label.replace(/\s+\d+$/, '');
+      const sameBase = scene.tokens.filter(
+        (t) => t.kind === SceneTokenKind.NPC && t.label.replace(/\s+\d+$/, '') === base
+      );
+      label = `${base} ${sameBase.length + 1}`;
+    }
+    const num = (v: unknown, fallback: number) => {
+      const n = typeof v === 'number' ? v : Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const maxSort = scene.tokens.reduce((m, t) => Math.max(m, t.sortOrder), -1);
+    const token = await prisma.sceneToken.create({
+      data: {
+        sceneId,
+        characterId,
+        campaignCharacterId,
+        kind,
+        label,
+        imageUrl: body.imageUrl ? String(body.imageUrl) : null,
+        x: num(body.x, 0),
+        y: num(body.y, 0),
+        rotation: num(body.rotation, 0),
+        size: Math.max(0.25, num(body.size ?? body.sizeInCells, 1)),
+        isHidden: Boolean(body.isHidden),
+        isLocked: Boolean(body.isLocked),
+        sortOrder: maxSort + 1,
+      },
+    });
+    await touchSceneUpdatedAt(sceneId);
+    await broadcastSceneUpdated(sceneId);
+    res.status(201).json(formatSceneToken(token));
+  } catch (error) {
+    console.error('Erro ao criar token:', error);
+    res.status(500).json({ error: 'Falha ao criar token.' });
+  }
+});
+
+// "Trazer Grupo": posiciona investigadores jogáveis ausentes no centro (x, y).
+app.post('/api/scenes/:sceneId/tokens/summon-party', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const scene = await prisma.tacticalScene.findUnique({
+      where: { id: sceneId },
+      include: { tokens: true },
+    });
+    if (!scene) {
+      res.status(404).json({ error: 'Cena não encontrada.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const centerX = Number.isFinite(Number(body.x)) ? Number(body.x) : 400;
+    const centerY = Number.isFinite(Number(body.y)) ? Number(body.y) : 300;
+    const members = await prisma.campaignMember.findMany({
+      where: {
+        campaignId: scene.campaignId,
+        role: CampaignRole.PLAYER,
+        campaignCharacterId: { not: null },
+      },
+      include: { campaignCharacter: true },
+    });
+    const existingIds = new Set(
+      scene.tokens
+        .map((t) => t.campaignCharacterId)
+        .filter((v): v is string => Boolean(v))
+    );
+    const pending: Array<{
+      campaignCharacterId: string;
+      characterId: string | null;
+      label: string;
+      imageUrl: string | null;
+    }> = [];
+    const seen = new Set<string>();
+    for (const member of members) {
+      const cc = member.campaignCharacter;
+      if (!cc || cc.isNpc) continue;
+      if (existingIds.has(cc.id) || seen.has(cc.id)) continue;
+      seen.add(cc.id);
+      pending.push({
+        campaignCharacterId: cc.id,
+        characterId: cc.sourceCharacterId,
+        label: [cc.firstName, cc.lastName].filter(Boolean).join(' ').trim() || cc.archetype,
+        imageUrl: cc.portraitUrl || null,
+      });
+    }
+    const cell = scene.gridSize || 64;
+    const spacing = cell * 1.35;
+    const cols = 3;
+    const startX = centerX - ((Math.min(cols, Math.max(1, pending.length)) - 1) * spacing) / 2;
+    let sortOrder = scene.tokens.reduce((m, t) => Math.max(m, t.sortOrder), -1);
+    for (let i = 0; i < pending.length; i++) {
+      const item = pending[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      await prisma.sceneToken.create({
+        data: {
+          sceneId,
+          characterId: item.characterId,
+          campaignCharacterId: item.campaignCharacterId,
+          kind: SceneTokenKind.PLAYER,
+          label: item.label,
+          imageUrl: item.imageUrl,
+          x: startX + col * spacing,
+          y: centerY + row * spacing,
+          rotation: 0,
+          size: 1,
+          sortOrder: ++sortOrder,
+        },
+      });
+    }
+    await touchSceneUpdatedAt(sceneId);
+    const tokens = await prisma.sceneToken.findMany({
+      where: { sceneId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    await broadcastSceneUpdated(sceneId);
+    res.json({ added: pending.length, tokens: tokens.map(formatSceneToken) });
+  } catch (error) {
+    console.error('Erro ao trazer grupo:', error);
+    res.status(500).json({ error: 'Falha ao trazer o grupo para a cena.' });
+  }
+});
+
+// Atualiza token (posição, rotação, tamanho, rótulo, oculto, travado).
+app.patch('/api/scenes/:sceneId/tokens/:tokenId', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const tokenId = String(req.params.tokenId);
+    const existing = await prisma.sceneToken.findFirst({
+      where: { id: tokenId, sceneId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Token não encontrado.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const num = (v: unknown, fallback: number) => {
+      const n = typeof v === 'number' ? v : Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const data: Prisma.SceneTokenUpdateInput = {};
+    if (body.x !== undefined) data.x = num(body.x, existing.x);
+    if (body.y !== undefined) data.y = num(body.y, existing.y);
+    if (body.rotation !== undefined) data.rotation = num(body.rotation, existing.rotation);
+    if (body.size !== undefined || body.sizeInCells !== undefined) {
+      data.size = Math.max(0.25, num(body.size ?? body.sizeInCells, existing.size));
+    }
+    if (body.label !== undefined) {
+      const label = String(body.label).trim();
+      if (label) data.label = label;
+    }
+    if (body.imageUrl !== undefined) data.imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+    if (body.kind !== undefined && SCENE_TOKEN_KINDS.has(String(body.kind))) {
+      data.kind = String(body.kind) as SceneTokenKind;
+    }
+    if (body.isHidden !== undefined) data.isHidden = Boolean(body.isHidden);
+    if (body.isLocked !== undefined) data.isLocked = Boolean(body.isLocked);
+    if (body.sortOrder !== undefined) data.sortOrder = Math.round(num(body.sortOrder, existing.sortOrder));
+    const token = await prisma.sceneToken.update({ where: { id: tokenId }, data });
+    await touchSceneUpdatedAt(sceneId);
+    await broadcastSceneUpdated(sceneId);
+    res.json(formatSceneToken(token));
+  } catch (error) {
+    console.error('Erro ao atualizar token:', error);
+    res.status(500).json({ error: 'Falha ao atualizar token.' });
+  }
+});
+
+// Remove apenas o token da cena (nunca apaga a ficha do Character).
+app.delete('/api/scenes/:sceneId/tokens/:tokenId', requireMaster, async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const tokenId = String(req.params.tokenId);
+    const existing = await prisma.sceneToken.findFirst({
+      where: { id: tokenId, sceneId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Token não encontrado.' });
+      return;
+    }
+    await prisma.sceneToken.delete({ where: { id: tokenId } });
+    await touchSceneUpdatedAt(sceneId);
+    await broadcastSceneUpdated(sceneId);
+    res.json({ deletedId: tokenId });
+  } catch (error) {
+    console.error('Erro ao remover token:', error);
+    res.status(500).json({ error: 'Falha ao remover token.' });
   }
 });
 

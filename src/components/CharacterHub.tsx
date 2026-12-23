@@ -130,7 +130,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
               }`}
             >
               <Database className="h-3.5 w-3.5" />
-              {apiError ? 'PostgreSQL offline' : 'PostgreSQL conectado'}
+              {apiError ? 'Sem conexão' : 'Arquivos sincronizados'}
             </span>
           </div>
         </div>
@@ -149,12 +149,12 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
             {memberRole === 'PLAYER'
               ? 'Escolha um dossiê existente ou crie um novo investigador para vincular ao seu slot e entrar diretamente no Mapa Tático.'
               : campaignName
-                ? 'Abra um investigador para editar a ficha de mesa ou crie um novo no mesmo fluxo guiado. As alterações ficam salvas nesta campanha (cópia por snapshot).'
-                : 'Abra um dossiê salvo no banco local para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.'}
+                ? 'Abra um investigador para editar a ficha de mesa ou crie um novo no mesmo fluxo guiado. As alterações ficam salvas exclusivamente nesta campanha.'
+                : 'Abra um dossiê salvo para ir direto à Ficha de Mesa ou crie um novo investigador abaixo.'}
           </p>
         </div>
 
-        {/* Alerta caso a API/PostgreSQL ainda não tenha sido iniciada */}
+        {/* Alerta caso a conexão ainda não tenha sido estabelecida */}
         {apiError && (
           <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50/90 p-4 text-amber-950 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -162,14 +162,11 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                 <div className="space-y-1 text-xs">
                   <p className="text-sm font-semibold">
-                    Não foi possível conectar à API local ({apiError})
+                    Não foi possível acessar os arquivos da Agência
                   </p>
                   <p className="text-amber-900">
-                    Para persistir personagens no PostgreSQL local, suba o banco e o servidor backend:
+                    Verifique sua conexão e tente novamente em alguns instantes para carregar e salvar os personagens.
                   </p>
-                  <pre className="mt-2 overflow-x-auto rounded-lg bg-amber-950/90 px-3 py-2 font-mono text-[11px] text-amber-100">
-                    docker compose up -d && npm --prefix server run db:setup && npm --prefix server run dev
-                  </pre>
                 </div>
               </div>
               <button
@@ -247,7 +244,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
             <div className="flex min-h-[250px] items-center justify-center rounded-2xl border border-parchment-300 bg-white p-6 text-stone-500">
               <div className="flex items-center gap-2.5 text-sm">
                 <Loader2 className="h-5 w-5 animate-spin text-argus-700" />
-                <span>Consultando arquivos no PostgreSQL...</span>
+                <span>Consultando os arquivos da Agência...</span>
               </div>
             </div>
           ) : (

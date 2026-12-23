@@ -7,6 +7,7 @@ import {
   type AttributeKey,
 } from '../config/campaignConfig';
 import type { AttributesMap, DerivedMaximums } from '../types/character';
+import { FadeUp } from './motion/MotionPrimitives';
 import { PrimaryAttributesBlock } from './PrimaryAttributesBlock';
 
 interface AtributosTabProps {
@@ -35,7 +36,7 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
       {/* Coluna Esquerda: Orçamento + Distribuição + Explicações Mecânicas */}
-      <div className="space-y-6 xl:col-span-8">
+      <FadeUp distance={12} duration={0.3} className="space-y-6 xl:col-span-8">
         <PrimaryAttributesBlock
           attributes={attributes}
           keyAttribute={keyAttribute}
@@ -48,10 +49,10 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
         />
 
 
-      </div>
+      </FadeUp>
 
       {/* Coluna Direita: Seletor de Atributo-Chave + Descrição da Escala (Fraco -> Extraordinário) */}
-      <div className="space-y-6 xl:col-span-4">
+      <FadeUp distance={12} duration={0.32} delay={0.06} className="space-y-6 xl:col-span-4">
         {/* Seletor de Atributo-Chave */}
         <section
           aria-labelledby="heading-key-attribute"
@@ -178,7 +179,7 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
             })}
           </div>
         </section>
-      </div>
+      </FadeUp>
     </div>
   );
 };

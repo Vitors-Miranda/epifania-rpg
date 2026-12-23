@@ -42,7 +42,6 @@ import {
 } from '../utils/yzeCalculations';
 import { FieldNotebook } from './FieldNotebook';
 import { VitalityTrackers } from './VitalityTrackers';
-import { useHudSound } from '../sound/SoundProvider';
 
 type BookmarkId = 'dossie' | 'anotacoes';
 export type JournalInitialBookmark = 'ficha' | 'inventario' | 'anotacoes';
@@ -135,7 +134,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
   onAdjustQuantity,
 }) => {
   const reduced = useReducedMotion();
-  const { play } = useHudSound();
   const [bookmark, setBookmark] = useState<BookmarkId>(
     initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie'
   );
@@ -145,11 +143,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     if (!open) return;
     setBookmark(initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie');
   }, [open, initialBookmark]);
-
-  // Som de página ao abrir o livro.
-  useEffect(() => {
-    if (open) play('pageTurn');
-  }, [open, play]);
 
   // Fechar com Esc
   useEffect(() => {
@@ -852,7 +845,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
                     onClick={() => {
                       if (tab.id !== bookmark) {
                         setBookmark(tab.id);
-                        play('pageTurn');
                       }
                     }}
                     aria-pressed={active}

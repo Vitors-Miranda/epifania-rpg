@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { StaggerGroup, StaggerItem } from './motion/MotionPrimitives';
 
 interface CatalogCarouselProps {
   eyebrow?: string;
@@ -120,42 +121,53 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
         </div>
       </div>
 
-      <div
-        ref={trackRef}
-        role="list"
-        className="epifania-no-scrollbar epi-stagger flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth pb-2"
+      <StaggerGroup
+        className="epifania-no-scrollbar flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth pb-2"
       >
-        {items.map((child, index) => (
-          <div
-            key={(child as React.ReactElement).key ?? index}
-            role="listitem"
-            className={`${cardWidthClass} flex shrink-0 snap-start`}
-          >
-            {child}
-          </div>
-        ))}
-
-        {endCard && (
-          <div role="listitem" className={`${cardWidthClass} flex shrink-0 snap-start`}>
-            <button
-              type="button"
-              onClick={endCard.onClick}
-              disabled={endCard.disabled}
-              className="epi-hover-card epi-hover-card--sm group flex min-h-[260px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-50"
+        <div
+          ref={trackRef}
+          role="list"
+          className="epifania-no-scrollbar flex w-full snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth"
+        >
+          {items.map((child, index) => (
+            <StaggerItem
+              key={(child as React.ReactElement).key ?? index}
+              index={index}
+              className={`${cardWidthClass} flex shrink-0 snap-start`}
             >
-              <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-brass-400/30 bg-brass-500/10 text-brass-300 transition group-hover:scale-105 group-hover:bg-brass-500/20">
-                <Plus className="h-6 w-6" />
-              </span>
-              <span className="font-editorial text-lg font-semibold text-white">
-                {endCard.label}
-              </span>
-              <span className="mt-2 max-w-[230px] text-xs leading-relaxed text-zinc-400">
-                {endCard.description}
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
+              <div role="listitem" className="flex w-full">
+                {child}
+              </div>
+            </StaggerItem>
+          ))}
+
+          {endCard && (
+            <StaggerItem
+              index={items.length}
+              className={`${cardWidthClass} flex shrink-0 snap-start`}
+            >
+              <div role="listitem" className="flex w-full">
+                <button
+                  type="button"
+                  onClick={endCard.onClick}
+                  disabled={endCard.disabled}
+                  className="epi-hover-card epi-hover-card--sm group flex min-h-[260px] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brass-400/35 bg-white/[0.015] p-6 text-center hover:border-brass-400/70 hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/40 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-brass-400/30 bg-brass-500/10 text-brass-300 transition group-hover:scale-105 group-hover:bg-brass-500/20">
+                    <Plus className="h-6 w-6" />
+                  </span>
+                  <span className="font-editorial text-lg font-semibold text-white">
+                    {endCard.label}
+                  </span>
+                  <span className="mt-2 max-w-[230px] text-xs leading-relaxed text-zinc-400">
+                    {endCard.description}
+                  </span>
+                </button>
+              </div>
+            </StaggerItem>
+          )}
+        </div>
+      </StaggerGroup>
     </section>
   );
 };

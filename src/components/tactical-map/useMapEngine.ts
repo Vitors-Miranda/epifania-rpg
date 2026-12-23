@@ -371,6 +371,46 @@ export function useMapEngine() {
     });
   }, []);
 
+  const replaceTokenId = useCallback((oldId: string, token: MapToken) => {
+    setState((prev) => ({
+      ...prev,
+      tokens: prev.tokens.map((t) => (t.id === oldId ? token : t)),
+      selectedTokenId:
+        prev.selectedTokenId === oldId ? token.id : prev.selectedTokenId,
+    }));
+  }, []);
+
+  const addToken = useCallback((token: MapToken) => {
+    setState((prev) => ({ ...prev, tokens: [...prev.tokens, token] }));
+  }, []);
+
+  const updateTokenById = useCallback(
+    (tokenId: string, patch: Partial<MapToken>) => {
+      setState((prev) => ({
+        ...prev,
+        tokens: prev.tokens.map((t) =>
+          t.id === tokenId ? { ...t, ...patch } : t
+        ),
+      }));
+    },
+    []
+  );
+
+  const removeToken = useCallback((tokenId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tokens: prev.tokens.filter((t) => t.id !== tokenId),
+      selectedTokenId:
+        prev.selectedTokenId === tokenId ? null : prev.selectedTokenId,
+    }));
+  }, []);
+
+  const getViewportCenterWorld = useCallback(() => {
+    const { width, height } = viewportSizeRef.current;
+    const { x, y, zoom } = state.camera;
+    return { x: (width / 2 - x) / zoom, y: (height / 2 - y) / zoom };
+  }, [state.camera]);
+
   // =========================================================================
   // ANOTAÇÕES DE TEXTO
   // =========================================================================
@@ -673,6 +713,11 @@ export function useMapEngine() {
     updateSelectedToken,
     duplicateSelectedToken,
     deleteSelectedToken,
+    replaceTokenId,
+    addToken,
+    updateTokenById,
+    removeToken,
+    getViewportCenterWorld,
     selectText,
     updateTextToolConfig,
     addTextAnnotation,

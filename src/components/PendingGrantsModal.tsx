@@ -11,6 +11,7 @@ import {
 import { ATTRIBUTE_DEFINITIONS, SKILL_DEFINITIONS } from '../config/campaignConfig';
 import { EQUIPMENT_CATALOG } from '../data/equipmentCatalog';
 import type { PendingGrant } from '../types/campaign';
+import { SoftScaleIn } from './motion/MotionPrimitives';
 
 interface PendingGrantsModalProps {
   grant: PendingGrant;
@@ -37,7 +38,7 @@ function describeGrant(grant: PendingGrant): {
       eyebrow: 'Atributo pendente',
       title: `${delta > 0 ? '+' : ''}${delta} em ${p.key ?? '?'} — ${attr?.name ?? 'Atributo'}`,
       detail:
-        'Ao aceitar, o ajuste é aplicado na sua ficha nesta campanha e salvo no servidor.',
+        'Ao aceitar, o ajuste é aplicado na sua ficha nesta campanha e salvo automaticamente.',
       icon: <Shield className="h-5 w-5 text-brass-400" />,
     };
   }
@@ -48,7 +49,7 @@ function describeGrant(grant: PendingGrant): {
       eyebrow: 'Perícia pendente',
       title: `${delta > 0 ? '+' : ''}${delta} em ${skill?.name ?? p.skillId ?? 'Perícia'}`,
       detail:
-        'Ao aceitar, o ajuste é aplicado nas perícias da sua ficha nesta campanha e salvo no servidor.',
+        'Ao aceitar, o ajuste é aplicado nas perícias da sua ficha nesta campanha e salvo automaticamente.',
       icon: <Sparkles className="h-5 w-5 text-brass-400" />,
     };
   }
@@ -61,7 +62,7 @@ function describeGrant(grant: PendingGrant): {
     eyebrow: 'Item novo no inventário',
     title: `${name}${qty > 1 ? ` ×${qty}` : ''}`,
     detail:
-      'Ao aceitar, o item entra direto no Inventário do seu agente nesta campanha e é salvo no servidor.',
+      'Ao aceitar, o item entra direto no Inventário do seu agente nesta campanha e é salvo automaticamente.',
     icon: <Package className="h-5 w-5 text-brass-400" />,
   };
 }
@@ -80,11 +81,11 @@ export const PendingGrantsModal: React.FC<PendingGrantsModalProps> = ({
 
   return (
     <div className="epifania-dark fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm">
-      <div
+      <SoftScaleIn
         role="dialog"
         aria-modal="true"
         aria-label={info.eyebrow}
-        className="epi-pop w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/50 bg-parchment-50 text-stone-900 shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-brass-500/50 bg-parchment-50 text-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 bg-argus-900 px-5 py-3.5 text-parchment-50">
           <div className="flex items-center gap-2.5">
@@ -174,7 +175,7 @@ export const PendingGrantsModal: React.FC<PendingGrantsModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </SoftScaleIn>
     </div>
   );
 };

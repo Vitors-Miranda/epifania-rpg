@@ -41,6 +41,12 @@ export interface MapToken {
   sizeInCells: number;
   /** Rotação em graus (0 a 359) */
   rotation: number;
+  /** Metadados de cena (opcionais; mapas legados não os possuem) */
+  kind?: 'PLAYER' | 'NPC' | 'OBJECT';
+  characterId?: string | null;
+  campaignCharacterId?: string | null;
+  isHidden?: boolean;
+  isLocked?: boolean;
 }
 
 export interface TextAnnotation {

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   AlignCenter,
+  Clapperboard,
   PanelLeftClose,
   PanelLeftOpen,
   AlignLeft,
@@ -17,6 +18,7 @@ import {
   Maximize2,
   MousePointer2,
   Paintbrush,
+  PanelRight,
   Pencil,
   Ruler,
   Trash2,
@@ -57,6 +59,10 @@ interface ToolbarProps {
   onResetView: () => void;
   onUploadBackground: (file: File) => void;
   onUploadTokens: (files: File[]) => void;
+  scenesOpen?: boolean;
+  onToggleScenes?: () => void;
+  tokensPanelOpen?: boolean;
+  onToggleTokensPanel?: () => void;
 }
 
 const TOOL_BUTTONS: Array<{
@@ -116,6 +122,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onResetView,
   onUploadBackground,
   onUploadTokens,
+  scenesOpen = false,
+  onToggleScenes,
+  tokensPanelOpen = false,
+  onToggleTokensPanel,
 }) => {
   const bgInputRef = useRef<HTMLInputElement | null>(null);
   const tokensInputRef = useRef<HTMLInputElement | null>(null);
@@ -201,6 +211,38 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <Users className="h-3.5 w-3.5 text-emerald-400" />
             <span className="hidden sm:inline">Tokens</span>
           </button>
+
+          {onToggleScenes && (
+            <button
+              type="button"
+              onClick={onToggleScenes}
+              title="Cenas do mapa (preparar em bastidores e ativar para a mesa)"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                scenesOpen
+                  ? 'bg-brass-500/20 text-brass-200 ring-1 ring-brass-400/50'
+                  : 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+              }`}
+            >
+              <Clapperboard className="h-3.5 w-3.5 text-brass-400" />
+              <span className="hidden sm:inline">Cenas</span>
+            </button>
+          )}
+
+          {onToggleTokensPanel && (
+            <button
+              type="button"
+              onClick={onToggleTokensPanel}
+              title="Gaveta de tokens: jogadores, NPCs, ocultar, travar e Trazer Grupo"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                tokensPanelOpen
+                  ? 'bg-brass-500/20 text-brass-200 ring-1 ring-brass-400/50'
+                  : 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+              }`}
+            >
+              <PanelRight className="h-3.5 w-3.5 text-brass-400" />
+              <span className="hidden sm:inline">Gaveta</span>
+            </button>
+          )}
         </div>
 
         {/* Ferramentas Principais */}

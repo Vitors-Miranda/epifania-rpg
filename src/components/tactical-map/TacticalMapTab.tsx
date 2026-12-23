@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { GridSettings } from './GridSettings';
 import { MapCanvas } from './MapCanvas';
+import { MasterSceneDrawer } from './MasterSceneDrawer';
+import type { MasterScenesController } from './useMasterScenes';
 import { TokenControls } from './TokenControls';
 import { Toolbar } from './Toolbar';
 import type { MapEngine } from './useMapEngine';
@@ -10,6 +13,8 @@ interface TacticalMapTabProps {
   isReadOnly?: boolean;
   /** Linha inferior do dock central (ex.: menu horizontal do Mestre). */
   bottomBar?: React.ReactNode;
+  /** Controlador de cenas/tokens do Mestre (habilita Cenas e Gaveta). */
+  scenesController?: MasterScenesController;
   children?: React.ReactNode;
 }
 
@@ -17,9 +22,13 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
   engine,
   isReadOnly = false,
   bottomBar,
+  scenesController,
   children,
 }) => {
   const [gridSettingsOpen, setGridSettingsOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'scenes' | 'tokens' | null>(
+    null
+  );
 
   const { state, activeTool } = engine;
   const selectedToken = !isReadOnly
@@ -86,6 +95,20 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
           onResetView={() => engine.resetView()}
           onUploadBackground={(file) => void engine.uploadBackground(file)}
           onUploadTokens={(files) => void engine.addTokensFromFiles(files)}
+          scenesOpen={drawerTab === 'scenes'}
+          onToggleScenes={
+            scenesController
+              ? () =>
+                  setDrawerTab((tab) => (tab === 'scenes' ? null : 'scenes'))
+              : undefined
+          }
+          tokensPanelOpen={drawerTab === 'tokens'}
+          onToggleTokensPanel={
+            scenesController
+              ? () =>
+                  setDrawerTab((tab) => (tab === 'tokens' ? null : 'tokens'))
+              : undefined
+          }
         />
         )}
 
@@ -103,6 +126,18 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
         <span className="text-zinc-700">•</span>
         <span>1q = {state.grid.metersPerCell}m</span>
       </div>
+
+      <AnimatePresence>
+        {!isReadOnly && scenesController && drawerTab && (
+          <MasterSceneDrawer
+            key={drawerTab}
+            controller={scenesController}
+            tab={drawerTab}
+            onChangeTab={setDrawerTab}
+            onClose={() => setDrawerTab(null)}
+          />
+        )}
+      </AnimatePresence>
 
       {children}
     </section>
