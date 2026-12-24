@@ -971,7 +971,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
 
               <div>
                 <label className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                  Foto (opcional — upload ou URL)
+                  Foto (opcional: upload ou URL)
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <input

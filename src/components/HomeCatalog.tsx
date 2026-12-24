@@ -82,7 +82,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               'radial-gradient(circle at 22% 20%, rgba(212,168,83,0.16), transparent 40%), radial-gradient(circle at 78% 10%, rgba(65,104,83,0.35), transparent 45%), repeating-linear-gradient(115deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 11px)',
           }}
         />
-        <div className="relative mx-auto max-w-[1440px] px-5 pb-10 pt-8 sm:px-8 sm:pb-12 sm:pt-10">
+        <div className="relative mx-auto max-w-[1440px] px-4 pb-9 pt-7 sm:px-8 sm:pb-12 sm:pt-10">
           <nav
             aria-label="Trilha de navegação"
             className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-zinc-500"
@@ -93,7 +93,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
           </nav>
 
           <FadeUp distance={12} duration={0.34} className="mt-6 text-center">
-            <h1 className="font-editorial text-5xl font-semibold uppercase tracking-[0.14em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.6)] sm:text-7xl">
+            <h1 className="font-editorial text-4xl font-semibold uppercase tracking-[0.14em] text-white drop-shadow-[0_2px_24px_rgba(0,0,0,0.6)] sm:text-7xl">
               Epifania
             </h1>
             <div className="mx-auto mt-4 flex max-w-xs items-center gap-3">
@@ -123,7 +123,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1440px] space-y-10 px-5 py-8 sm:px-8">
+      <div className="mx-auto max-w-[1440px] space-y-10 px-4 py-7 sm:px-8 sm:py-8">
         {apiError && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/25 bg-amber-950/25 px-4 py-3.5 text-amber-100">
             <div className="flex items-start gap-3">
@@ -156,11 +156,12 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         )}
 
         {/* Trilho 1: Campanhas */}
+        <FadeUp distance={14} duration={0.34}>
         <CatalogCarousel
           eyebrow="Mesas de investigação"
           title="Campanhas"
           subtitle="Mesas ativas da Agência. Clique para retomar direto no Mapa Tático."
-          cardWidthClass="w-[300px] sm:w-[340px]"
+          cardWidthClass="w-full md:w-[340px]"
         >
           {isLoadingCampaigns && campaigns.length === 0
             ? Array.from({ length: 3 }).map((_, i) => (
@@ -266,15 +267,17 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                 );
               })}
         </CatalogCarousel>
+        </FadeUp>
 
         {/* Trilho 2: Personagens */}
+        <FadeUp distance={14} duration={0.34}>
         <CatalogCarousel
           eyebrow="Dossiês de campo"
           title="Personagens"
           subtitle="Catálogo de investigadores da Agência. Crie, personalize ou consulte fichas para importar nas campanhas."
           actionLabel="Gerenciar & criar"
           onAction={onOpenCharacters}
-          cardWidthClass="w-[260px] sm:w-[280px]"
+          cardWidthClass="w-full md:w-[280px]"
         >
           {isLoadingCharacters && catalogCharacters.length === 0
             ? Array.from({ length: 4 }).map((_, i) => (
@@ -389,6 +392,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                 );
               })}
         </CatalogCarousel>
+        </FadeUp>
       </div>
 
     </div>

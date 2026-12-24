@@ -646,7 +646,7 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                   totalSuccesses > 0 ? 'text-argus-800' : 'text-stone-500'
                 }`}
               >
-                {busy ? '—' : totalSuccesses}
+                {busy ? '...' : totalSuccesses}
               </span>
               {result.prideBonusApplied && (
                 <span className="font-mono text-[10px] font-semibold text-brass-600">
@@ -736,8 +736,8 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                 className="flex-1 cursor-not-allowed rounded-xl border border-parchment-200 bg-parchment-100 px-3 py-1.5 text-center font-mono text-[10px] text-stone-500 opacity-75"
               >
                 {result.isDomInvocation
-                  ? 'Rolagem de Dom — Forçar Rolagem desabilitado'
-                  : 'Rolagem de proteção — Forçar desabilitado'}
+                  ? 'Rolagem de Dom: Forçar Rolagem desabilitado'
+                  : 'Rolagem de proteção: Forçar desabilitado'}
               </button>
             )}
 

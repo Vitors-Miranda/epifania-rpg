@@ -1,0 +1,30 @@
+# Copie para wrangler.toml e ajuste. NUNCA inclua segredos neste arquivo.
+name = "epifania-characters"
+main = "workers/characters/src/index.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Rotas: site 24/7 (estático + API de fichas) e CDN pública do bucket R2.
+routes = [
+  { pattern = "seudominio.com", custom_domain = true },
+  { pattern = "www.seudominio.com", custom_domain = true },
+  { pattern = "cdn.seudominio.com", custom_domain = true },
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+R2_PUBLIC_BUCKET = "argus-public"
+R2_PUBLIC_BASE_URL = "https://cdn.seudominio.com"
+
+# Secrets (aplicar com `wrangler secret put <NOME>`):
+#   DATABASE_URL            (pooled, ex.: Neon/Supabase pooler)
+#   R2_ACCOUNT_ID
+#   R2_ACCESS_KEY_ID
+#   R2_SECRET_ACCESS_KEY
+#
+# Build: VITE_CHARACTERS_API_URL=/api VITE_TABLE_API_URL=https://mesa.seudominio.com npm run build:web

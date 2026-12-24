@@ -16,26 +16,51 @@ interface BaseMotionProps {
 
 /**
  * Elevação suave de entrada (opacity 0→1, y 16→0).
- * Ideal para cabeçalhos, cards principais, blocos da ficha e formulários.
+ * Dispara ao carregar (se já visível) ou ao rolar até o elemento (whileInView).
+ * `amount: 'some'` garante que qualquer parte visível (inclusive blocos mais
+ * altos que a viewport) revele o elemento, sem deixá-lo preso invisível.
  */
 export const FadeUp: React.FC<
   BaseMotionProps & {
     duration?: number;
     delay?: number;
     distance?: number;
+    /** Quando true, anima apenas na montagem (ignora scroll). */
+    onMount?: boolean;
   }
-> = ({ children, className = '', duration = 0.36, delay = 0, distance = 16 }) => {
+> = ({
+  children,
+  className = '',
+  duration = 0.36,
+  delay = 0,
+  distance = 16,
+  onMount = false,
+}) => {
   const reduced = useReducedMotion();
 
   if (reduced) {
     return <div className={className}>{children}</div>;
   }
 
+  if (onMount) {
+    return (
+      <motion.div
+        className={className}
+        initial={{ opacity: 0, y: distance }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration, delay, ease: MOTION_EASE }}
+      >
+        {children}
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       className={className}
       initial={{ opacity: 0, y: distance }}
-      animate={{ opacity: 1, y: 0 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 'some' }}
       transition={{ duration, delay, ease: MOTION_EASE }}
     >
       {children}

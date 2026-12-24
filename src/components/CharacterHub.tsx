@@ -5,7 +5,6 @@ import {
   Database,
   FolderOpen,
   Heart,
-  Loader2,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -19,6 +18,8 @@ import {
   getFullName,
   getInitials,
 } from '../utils/yzeCalculations';
+import { SkeletonGroup, SkeletonImage } from './ui/Skeleton';
+import { CatalogCardSkeleton } from './ui/LoadingSkeletons';
 
 interface CharacterHubProps {
   characters: CharacterSheetState[];
@@ -88,7 +89,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
       className={
         embedded
           ? 'min-h-0 flex-1 overflow-y-auto bg-parchment-100 text-stone-900'
-          : 'min-h-screen bg-parchment-100 text-stone-900'
+          : 'epi-min-h-dvh bg-parchment-100 text-stone-900'
       }
     >
       {/* Barra superior editorial da Agência */}
@@ -241,12 +242,19 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
           </button>
 
           {isLoading ? (
-            <div className="flex min-h-[250px] items-center justify-center rounded-2xl border border-parchment-300 bg-white p-6 text-stone-500">
-              <div className="flex items-center gap-2.5 text-sm">
-                <Loader2 className="h-5 w-5 animate-spin text-argus-700" />
-                <span>Consultando os arquivos da Agência...</span>
+            <SkeletonGroup
+              label="Consultando os arquivos da Agência..."
+              className="col-span-full"
+            >
+              <div
+                aria-hidden="true"
+                className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+              >
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <CatalogCardSkeleton key={i} />
+                ))}
               </div>
-            </div>
+            </SkeletonGroup>
           ) : (
             visibleCharacters.map((char) => {
               const charId = char.id ?? '';
@@ -281,10 +289,11 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                   {/* Cabeçalho escuro estilo dossiê Argus */}
                   <div className="flex items-center gap-3.5 bg-argus-900 px-5 py-4 text-parchment-50">
                     {char.identity.portraitUrl ? (
-                      <img
+                      <SkeletonImage
                         src={char.identity.portraitUrl}
                         alt={fullName}
-                        className={`epi-art h-14 w-14 shrink-0 rounded-xl border border-brass-400/50 object-cover ${
+                        wrapperClassName="epi-art relative h-14 w-14 shrink-0 rounded-xl border border-brass-400/50"
+                        imgClassName={`h-full w-full object-cover ${
                           char.identity.portraitFilter === 'bw'
                             ? 'grayscale contrast-125'
                             : 'sepia-[0.75] contrast-110'

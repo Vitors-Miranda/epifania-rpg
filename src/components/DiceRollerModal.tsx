@@ -397,7 +397,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
                         onDragStart={(e) => handleDragStart(e, sides)}
                         onClick={() => handleSelectSides(sides)}
                         onDoubleClick={() => handleSpawnFromColumn(sides)}
-                        title={`d${sides} — clique para selecionar, arraste para a bandeja`}
+                        title={`d${sides} • clique para selecionar, arraste para a bandeja`}
                         aria-label={`Selecionar dado d${sides}`}
                         aria-pressed={isSelected}
                         className={`relative flex w-11 shrink-0 cursor-grab flex-col items-center gap-0.5 rounded-xl border py-1.5 transition active:cursor-grabbing ${

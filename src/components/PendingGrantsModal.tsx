@@ -36,7 +36,7 @@ function describeGrant(grant: PendingGrant): {
     const delta = p.delta ?? 0;
     return {
       eyebrow: 'Atributo pendente',
-      title: `${delta > 0 ? '+' : ''}${delta} em ${p.key ?? '?'} — ${attr?.name ?? 'Atributo'}`,
+      title: `${delta > 0 ? '+' : ''}${delta} em ${p.key ?? '?'} • ${attr?.name ?? 'Atributo'}`,
       detail:
         'Ao aceitar, o ajuste é aplicado na sua ficha nesta campanha e salvo automaticamente.',
       icon: <Shield className="h-5 w-5 text-brass-400" />,

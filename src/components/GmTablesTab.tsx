@@ -152,7 +152,7 @@ export const GmTablesTab: React.FC<GmTablesTabProps> = ({
             Visão do Mestre • {campaignName || 'Campanha'}
           </p>
           <h2 className="mt-1 font-editorial text-2xl font-semibold tracking-tight text-stone-900">
-            Mesa do Mestre — Segredos &amp; Chave
+            Mesa do Mestre • Segredos &amp; Chave
           </h2>
           <p className="mt-1 text-xs text-stone-600">
             Anotações secretas e chave ficam salvas exclusivamente nesta

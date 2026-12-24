@@ -397,7 +397,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
                 }
                 className="cursor-pointer"
               >
-                <title>{`${axis.label}: ${axis.rawDisplay} — ${axis.detail}`}</title>
+                <title>{`${axis.label}: ${axis.rawDisplay} • ${axis.detail}`}</title>
                 <circle
                   cx={pt.x}
                   cy={pt.y}
@@ -453,7 +453,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
       <div className={`${compact ? 'mt-0.5 min-h-[18px]' : 'mt-1.5 min-h-[24px]'} flex flex-wrap items-center justify-center gap-3 text-center font-mono text-[10px]`}>
         {hoveredAxis ? (
           <span className="rounded-full border border-[#d99b38]/40 bg-[#d99b38]/10 px-2.5 py-0.5 text-[#f3d18a]">
-            {hoveredAxis.label}: <strong>{hoveredAxis.rawDisplay}</strong> — {hoveredAxis.detail}
+            {hoveredAxis.label}: <strong>{hoveredAxis.rawDisplay}</strong> • {hoveredAxis.detail}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5 text-zinc-400">

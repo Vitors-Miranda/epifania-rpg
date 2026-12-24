@@ -22,6 +22,8 @@ import { AnimatePresence } from 'framer-motion';
 import { SoftScaleIn } from './motion/MotionPrimitives';
 import { createPortal } from 'react-dom';
 import { MasterMusicPanel } from './MasterMusicPanel';
+import { fetchAdminMe } from '../lib/api/tableApi';
+import { useTableStatus } from '../lib/TableConnectionProvider';
 
 interface AudioMixerProps {
   /** `sidebar`: botão largo no rodapé do rail; `compact`: ícone em telas cheias. */
@@ -59,6 +61,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
     activateAudio,
   } = useHudSound();
 
+  const { status: tableStatus } = useTableStatus();
   const [open, setOpen] = useState(false);
   const [cursorTrailOn, setCursorTrailOn] = useState<boolean>(() =>
     isCursorTrailEnabled()
@@ -77,11 +80,14 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    if (tableStatus !== 'online') {
+      setIsMaster(false);
+      return;
+    }
     let cancelled = false;
-    fetch('/api/admin/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { isMaster?: boolean } | null) => {
-        if (!cancelled) setIsMaster(Boolean(body?.isMaster));
+    fetchAdminMe()
+      .then((master) => {
+        if (!cancelled) setIsMaster(master);
       })
       .catch(() => {
         if (!cancelled) setIsMaster(false);
@@ -89,7 +95,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, tableStatus]);
 
   useEffect(() => {
     const syncTrail = () => setCursorTrailOn(isCursorTrailEnabled());
@@ -121,7 +127,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
         aria-expanded={open}
         title="Configurações de Áudio / Mixer"
         aria-label="Configurações de Áudio / Mixer"
-        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-white/[0.04] hover:text-zinc-200 ${
+        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-white/[0.04] hover:text-zinc-200 ${
           open ? 'bg-white/[0.06] text-zinc-100' : 'text-zinc-500'
         }`}
       >
@@ -154,7 +160,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
         title="Configurações de Áudio / Mixer"
         aria-label="Configurações de Áudio / Mixer"
         data-hud-click="click"
-        className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200 transition hover:border-brass-400/50 hover:text-white ${
+        className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200 transition hover:border-brass-400/50 hover:text-white ${
           open ? 'border-brass-400/60 text-white' : ''
         } ${className}`}
       >
@@ -320,7 +326,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
           >
             {muted ? (
               <>
-                <VolumeX className="h-3.5 w-3.5" /> Mudo global ativo — reativar
+                <VolumeX className="h-3.5 w-3.5" /> Mudo global ativo: reativar
               </>
             ) : (
               <>

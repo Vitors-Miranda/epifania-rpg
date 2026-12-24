@@ -92,13 +92,13 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
             <button
               type="button"
               onClick={onAction}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:text-brass-300"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:text-brass-300 md:min-h-0"
             >
               {actionLabel}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           )}
-          <div className="flex items-center gap-1.5">
+          <div className="hidden items-center gap-1.5 md:flex">
             <button
               type="button"
               onClick={() => scrollByPage(-1)}
@@ -122,12 +122,12 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
       </div>
 
       <StaggerGroup
-        className="epifania-no-scrollbar flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth pb-2"
+        className="epifania-no-scrollbar flex flex-col gap-4 md:snap-x md:snap-mandatory md:flex-row md:items-stretch md:overflow-x-auto md:scroll-smooth md:pb-2"
       >
         <div
           ref={trackRef}
           role="list"
-          className="epifania-no-scrollbar flex w-full snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth"
+          className="epifania-no-scrollbar flex w-full flex-col gap-4 md:snap-x md:snap-mandatory md:flex-row md:items-stretch md:overflow-x-auto md:scroll-smooth"
         >
           {items.map((child, index) => (
             <StaggerItem

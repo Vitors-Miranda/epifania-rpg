@@ -79,7 +79,7 @@ npm install                 # dependências do frontend + concurrently
 npm install --prefix server # dependências da API
 ```
 
-Com o banco já ativo (`docker compose up -d postgres`), inicie frontend e backend juntos pela raiz:
+Com o banco local já ativo (`npm run dev:db`, profile `local-db`), inicie frontend e backend juntos pela raiz:
 
 ```bash
 npm run dev
@@ -92,14 +92,20 @@ npm run dev
 
 Outros comandos: `npm run dev:frontend`, `npm run dev:backend`, `npm run dev:db` (sobe só o banco) e `npm run dev:all` (banco + frontend + backend). O `dev:backend` usa `tsx watch` com hot-reload e lê `server/.env`.
 
-Para rodar tudo em containers (postgres + API; o frontend continua via Vite ou build estático):
+Para a **Mesa ao Vivo em produção** (Docker local + Cloudflare Tunnel + Postgres gerenciado + R2), copie `.env.mesa.example` para `.env.mesa` e use:
 
 ```bash
-npm run start:docker   # docker compose --profile api up --build
-npm run stop:docker    # docker compose down
+npm run start:mesa     # docker compose --env-file .env.mesa --profile mesa up -d --build
+npm run stop:mesa      # docker compose --env-file .env.mesa --profile mesa down
+npm run migrate:prod   # prisma migrate deploy (DIRECT_URL do .env.mesa)
+npm run migrate:r2     # ./uploads -> Cloudflare R2 (aceita -- --dry-run)
+npm run build:web      # build Vite com VITE_TABLE_API_URL de produção
+npm run deploy:web     # build:web + wrangler deploy (Worker 24/7 de fichas + assets)
 ```
 
-Não misture `npm run dev` com `npm run start:docker`: os dois usam a porta `3001` (API) e `5432` (banco). Pare um antes de iniciar o outro.
+O frontend 24/7 (Worker + Static Assets) fica em `https://seudominio.com`, a API de fichas em `/api/characters*` e a mesa ao vivo em `https://mesa.seudominio.com` via Tunnel. Detalhes de variáveis, R2, CORS e cookies em [`DEPLOY_CLOUDFLARE.md`](DEPLOY_CLOUDFLARE.md). `start:docker`/`stop:docker` são aliases de `start:mesa`/`stop:mesa`.
+
+Não misture `npm run dev` com `npm run start:mesa` no mesmo PC: os dois usam a porta `3001` (API). Pare um antes de iniciar o outro.
 
 ## Stack Tecnológica
 

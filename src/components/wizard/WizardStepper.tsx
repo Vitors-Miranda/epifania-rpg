@@ -48,7 +48,7 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
             {idx > 0 && (
               <span
                 aria-hidden
-                className={`mx-1 h-px min-w-[4px] flex-1 sm:mx-1.5 sm:min-w-[8px] sm:max-w-[36px] ${
+                className={`mx-0.5 h-px min-w-[2px] flex-1 sm:mx-1.5 sm:min-w-[8px] sm:max-w-[36px] ${
                   connectorDone ? 'bg-emerald-400/40' : 'bg-white/10'
                 }`}
               />
@@ -61,9 +61,9 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
               onClick={() => onSelect(s.id)}
               aria-current={active ? 'step' : undefined}
               aria-label={`Etapa ${number}: ${s.title}`}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:opacity-45 ${
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 ${
                 active
-                  ? 'bg-[#d99b38]/10 px-2.5 py-1.5'
+                  ? 'bg-[#d99b38]/10 px-1.5 py-1.5 sm:px-2.5'
                   : 'px-1 py-1.5 hover:bg-white/[0.05]'
               }`}
             >
@@ -81,7 +81,7 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
               <span
                 className={`text-xs ${
                   active
-                    ? 'inline font-semibold text-[#f4d06f]'
+                    ? 'hidden font-semibold text-[#f4d06f] sm:inline'
                     : completed
                       ? 'hidden font-medium text-stone-200 xl:inline'
                       : 'hidden font-medium text-stone-400 xl:inline'

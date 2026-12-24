@@ -13,6 +13,7 @@ import type {
   RulerMeasurement,
   TextAnnotation,
 } from './types';
+import { MapErrorFallback } from '../ui/LoadingSkeletons';
 
 interface MapCanvasProps {
   engine: MapEngine;
@@ -277,6 +278,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [textEditor, setTextEditor] = useState<ActiveTextEditor | null>(null);
   const [renderTick, setRenderTick] = useState(0);
+  const [bgStatus, setBgStatus] = useState<'loading' | 'ready' | 'error'>(
+    'ready'
+  );
+  const [bgRetry, setBgRetry] = useState(0);
+  const bgLoadTokenRef = useRef(0);
 
   // Refs mutáveis de interação 60fps
   const panDragRef = useRef<PanDragState | null>(null);
@@ -316,6 +322,66 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     },
     [scheduleRedraw]
   );
+
+  // Carrega a imagem de fundo (URL assinada do R2) antes de revelar o mapa.
+  // O skeleton cobre o canvas até a imagem estar pronta; erro/timeout mostra
+  // fallback com botão de tentar novamente (nunca skeleton infinito).
+  const bgUrl = state.background?.imageUrl ?? null;
+  useEffect(() => {
+    if (!bgUrl) {
+      setBgStatus('ready');
+      return;
+    }
+    let cancelled = false;
+    const token = ++bgLoadTokenRef.current;
+    setBgStatus('loading');
+
+    const cached = imageCacheRef.current.get(bgUrl);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      setBgStatus('ready');
+      scheduleRedraw();
+      return;
+    }
+
+    const img = new Image();
+    let timeout = 0;
+    const settle = (ok: boolean) => {
+      if (cancelled || token !== bgLoadTokenRef.current) return;
+      window.clearTimeout(timeout);
+      if (ok) {
+        imageCacheRef.current.set(bgUrl, img);
+        scheduleRedraw();
+        setBgStatus('ready');
+      } else {
+        imageCacheRef.current.delete(bgUrl);
+        setBgStatus('error');
+      }
+    };
+    timeout = window.setTimeout(() => settle(false), 15000);
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img
+          .decode()
+          .then(() => settle(true))
+          .catch(() => settle(true));
+      } else {
+        settle(true);
+      }
+    };
+    img.onerror = () => settle(false);
+    img.src = bgUrl;
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [bgUrl, bgRetry, scheduleRedraw]);
+
+  const retryBackground = useCallback(() => {
+    if (bgUrl) imageCacheRef.current.delete(bgUrl);
+    setBgStatus('loading');
+    setBgRetry((n) => n + 1);
+  }, [bgUrl]);
 
   // Foca automaticamente no editor flutuante de texto ao abrir
   useEffect(() => {
@@ -1264,6 +1330,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         onDragStart={(e) => e.preventDefault()}
         className={`block h-full w-full touch-none select-none ${cursorClass}`}
       />
+
+      {/* Skeleton sobre o canvas enquanto a imagem do mapa (R2) carrega */}
+      {bgStatus === 'loading' && (
+        <div
+          role="status"
+          aria-busy="true"
+          className="epi-fade-in absolute inset-0 z-10 flex items-center justify-center "
+        >
+          <span className="sr-only">Carregando mapa tático...</span>
+          <div className="pointer-events-none absolute inset-0 bg-[#080b0a]/92" />
+          <div aria-hidden className="epi-skeleton pointer-events-none absolute inset-0 rounded-none border-0 opacity-30" />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-6 top-6 h-8 w-8 rounded-tl border-l-2 border-t-2 border-amber-400/50"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute right-6 top-6 h-8 w-8 rounded-tr border-r-2 border-t-2 border-amber-400/50"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute bottom-24 left-6 h-8 w-8 rounded-bl border-b-2 border-l-2 border-amber-400/50"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute bottom-24 right-6 h-8 w-8 rounded-br border-b-2 border-r-2 border-amber-400/50"
+          />
+          <p className="relative z-10 rounded-full border border-amber-500/25 bg-[#0b1310]/95 px-4 py-2 text-[11px] font-medium tracking-wide text-amber-100/85 shadow-lg">
+            Carregando mapa tático...
+          </p>
+        </div>
+      )}
+      {bgStatus === 'error' && <MapErrorFallback onRetry={retryBackground} />}
 
       {/* Editor flutuante de Texto posicionado exatamente na coordenada do mundo */}
       {textEditor && (() => {

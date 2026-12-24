@@ -1,0 +1,22 @@
+# Configuração do deploy 24/7 (Worker + Static Assets) na Cloudflare.
+# Sem segredos: defina os segredos com `wrangler secret put` (ver DEPLOY_CLOUDFLARE.md).
+name = "epifania"
+main = "workers/characters/src/index.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+R2_PUBLIC_BUCKET = "argus-public"
+R2_PUBLIC_BASE_URL = "https://pub-2fbc8dd243284c3abfe7bb378b4a5fc4.r2.dev"
+
+# Secrets (NÃO colar valores aqui; usar `wrangler secret put`):
+#   DATABASE_URL            -> connection string POOLED do Postgres gerenciado
+#   R2_ACCOUNT_ID
+#   R2_ACCESS_KEY_ID
+#   R2_SECRET_ACCESS_KEY

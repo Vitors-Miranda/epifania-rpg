@@ -24,8 +24,14 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { AppShell, type HomeSection } from './components/AppShell';
 import { AudioMixer } from './components/AudioMixer';
 import { HomeCatalog } from './components/HomeCatalog';
-import { SoftScaleIn } from './components/motion/MotionPrimitives';
+import { FadeUp, SoftScaleIn } from './components/motion/MotionPrimitives';
 import { PageTransition } from './components/motion/PageTransition';
+import {
+  EvidenceBoardSkeleton,
+  MasterPanelSkeleton,
+  SheetSkeleton,
+  TacticalMapSkeleton,
+} from './components/ui/LoadingSkeletons';
 import { SheetDock } from './components/SheetDock';
 import { PlayerFloatingDock } from './components/tactical-map/PlayerFloatingDock';
 import { TacticalMapTab } from './components/tactical-map/TacticalMapTab';
@@ -34,6 +40,8 @@ import { useMapEngine } from './components/tactical-map/useMapEngine';
 import { sceneToMapState } from './components/tactical-map/sceneMapping';
 import { useMasterScenes } from './components/tactical-map/useMasterScenes';
 import { useHudSound } from './sound/SoundProvider';
+import { useTableStatus } from './lib/TableConnectionProvider';
+import { TablePausedScreen } from './components/TablePausedScreen';
 import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
 import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
 import {
@@ -171,6 +179,7 @@ export function App() {
   const location = useLocation();
   const pathname = location.pathname;
   const { playClueReveal } = useHudSound();
+  const { status: tableStatus, retry: retryTable } = useTableStatus();
 
   const pickerMatch = /^\/campanha\/([^/]+)\/personagens\/?$/.exec(pathname);
   const playerMapMatch = /^\/campanha\/([^/]+)\/mapa\/?$/.exec(pathname);
@@ -420,44 +429,55 @@ export function App() {
     setIsLoadingCampaigns(true);
     setApiError(null);
     try {
-      const [me, campsRes, catRes, charsRes] = await Promise.all([
-        fetchAdminMe(),
-        fetchCampaigns(),
-        fetchCatalog(),
-        fetchCharacters(),
-      ]);
-      setIsMaster(me);
-      setCampaigns(campsRes);
+      // Fichas vêm do serviço 24/7 (ou do proxy local) — independente da mesa.
+      const charsRes = await fetchCharacters();
       setCharacters(charsRes);
       cacheAgents(charsRes);
       setLocalDrafts(loadLocalDrafts());
-      if (catRes.items.length > 0) setCatalogItems(catRes.items);
-      if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
-    } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : 'Serviço de arquivos indisponível no momento.'
-      );
-    } finally {
-      setAdminChecking(false);
-      setIsLoadingCampaigns(false);
+    } catch {
+      const cached = readCachedAgents<CharacterSheetState>();
+      if (cached.length > 0) {
+        setCharacters((prev) => (prev.length > 0 ? prev : cached));
+        setUsingLocalAgentCache(true);
+      }
+      setLocalDrafts(loadLocalDrafts());
     }
-  }, []);
+
+    // Dados da mesa ao vivo só são pedidos quando o backend está online.
+    if (tableStatus === 'online') {
+      try {
+        const [me, campsRes, catRes] = await Promise.all([
+          fetchAdminMe(),
+          fetchCampaigns(),
+          fetchCatalog(),
+        ]);
+        setIsMaster(me);
+        setCampaigns(campsRes);
+        if (catRes.items.length > 0) setCatalogItems(catRes.items);
+        if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
+      } catch (err) {
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Serviço de arquivos indisponível no momento.'
+        );
+      }
+    } else {
+      setIsMaster(false);
+      setCampaigns([]);
+    }
+    setAdminChecking(false);
+    setIsLoadingCampaigns(false);
+  }, [tableStatus]);
 
   const loadHubData = useCallback(async (campaignId?: string) => {
     setIsLoadingHub(true);
     try {
-      const [charsRes, catRes] = await Promise.all([
-        fetchCharacters(campaignId),
-        fetchCatalog(),
-      ]);
+      const charsRes = await fetchCharacters(campaignId);
       setCharacters(charsRes);
       cacheAgents(charsRes);
       setUsingLocalAgentCache(false);
       setLocalDrafts(loadLocalDrafts());
-      if (catRes.items.length > 0) setCatalogItems(catRes.items);
-      if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
     } catch {
       // Fallback de reconexão rápida: usa o cache local de Agentes se existir
       const cached = readCachedAgents<CharacterSheetState>();
@@ -466,10 +486,18 @@ export function App() {
         setUsingLocalAgentCache(true);
         return cached;
       });
-    } finally {
-      setIsLoadingHub(false);
     }
-  }, []);
+    if (tableStatus === 'online') {
+      try {
+        const catRes = await fetchCatalog();
+        if (catRes.items.length > 0) setCatalogItems(catRes.items);
+        if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
+      } catch {
+        // catálogo local embutido permanece disponível
+      }
+    }
+    setIsLoadingHub(false);
+  }, [tableStatus]);
 
   useEffect(() => {
     void loadInitialData();
@@ -484,6 +512,15 @@ export function App() {
     let cancelled = false;
 
     const run = async () => {
+      // Rotas da mesa ao vivo: enquanto offline, a tela de pausa assume.
+      if (
+        tableStatus !== 'online' &&
+        (isMasterArea || Boolean(playerMapMatch) || Boolean(playerEvidenceMatch))
+      ) {
+        setPageLoading(false);
+        return;
+      }
+
       // --- Seleção / criação de investigador (jogador) ---
       if (pickerMatch) {
         const id = pickerMatch[1];
@@ -621,7 +658,7 @@ export function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, subview, isMaster]);
+  }, [pathname, subview, isMaster, tableStatus]);
 
   // Sincronização em tempo real via SSE enquanto houver campanha ativa
   useEffect(() => {
@@ -1860,7 +1897,7 @@ export function App() {
           key={toast.message + toast.tone}
           role="status"
           aria-label={toast.message}
-          className={`fixed bottom-5 right-5 z-[95] flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
+          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-[95] flex max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:right-5 ${
             toast.tone === 'success'
               ? 'border-emerald-400/35 bg-[#10251c]/95 text-stone-100 backdrop-blur-md'
               : 'border-[#d99b38]/40 bg-[#0d1512]/95 text-stone-100 backdrop-blur-md'
@@ -1878,13 +1915,84 @@ export function App() {
   );
 
   const loadingScreen = (label: string) => (
-    <div className="epi-atmos flex min-h-screen w-full items-center justify-center text-zinc-300">
+    <div className="epi-atmos epi-min-h-dvh flex w-full items-center justify-center text-zinc-300">
       <div className="flex items-center gap-2.5 text-sm">
         <Loader2 className="h-5 w-5 animate-spin text-brass-400" />
         {label}
       </div>
     </div>
   );
+
+  // =========================================================================
+  // MESA AO VIVO OFFLINE: pausa elegante para Mapa, Evidências e /mestre
+  // =========================================================================
+  if (isMasterArea || isPlayerMapRoute || isPlayerEvidenceRoute) {
+    if (tableStatus === 'checking') {
+      if (isPlayerMapRoute) {
+        return (
+          <div className="fixed inset-0 z-30 overflow-hidden bg-zinc-950 text-zinc-100">
+            <TacticalMapSkeleton
+              variant="player"
+              label="Verificando conexão com a mesa..."
+            />
+          </div>
+        );
+      }
+      if (isPlayerEvidenceRoute) {
+        return (
+          <div className="fixed inset-0 z-30 overflow-hidden bg-[#080b0a] text-zinc-100">
+            <EvidenceBoardSkeleton label="Verificando conexão com a mesa..." />
+          </div>
+        );
+      }
+      if (masterCampaignId && masterSection === 'map') {
+        return (
+          <div className="fixed inset-0 z-40 overflow-hidden bg-zinc-950 text-zinc-100">
+            <TacticalMapSkeleton
+              variant="master"
+              label="Verificando conexão com a mesa..."
+            />
+          </div>
+        );
+      }
+      if (masterCampaignId && masterSection === 'evidence') {
+        return (
+          <div className="fixed inset-0 z-40 overflow-hidden bg-[#080b0a] text-zinc-100">
+            <EvidenceBoardSkeleton label="Verificando conexão com a mesa..." />
+          </div>
+        );
+      }
+      if (masterCampaignId) {
+        return (
+          <div className="fixed inset-0 z-40 overflow-auto bg-[#080b0a] text-zinc-100">
+            <SheetSkeleton label="Verificando conexão com a mesa..." />
+          </div>
+        );
+      }
+      return (
+        <div className="epi-atmos epi-min-h-dvh w-full overflow-x-clip text-zinc-100">
+          <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8">
+            <MasterPanelSkeleton label="Verificando conexão com a mesa..." />
+          </div>
+        </div>
+      );
+    }
+    if (tableStatus === 'offline') {
+      return (
+        <>
+          <TablePausedScreen
+            checking={false}
+            onRetry={retryTable}
+            onGoCharacters={() => {
+              setSubview(null);
+              navigate('/personagem');
+            }}
+          />
+          {toastPortal}
+        </>
+      );
+    }
+  }
 
   // =========================================================================
   // ÁREA ISOLADA DO MESTRE (/mestre)
@@ -1904,7 +2012,7 @@ export function App() {
           >
             <MasterPanel
               isMaster={isMaster}
-              checking={adminChecking}
+              checking={adminChecking || (isMaster && isLoadingCampaigns)}
               campaigns={campaigns}
               onLogin={handleAdminLogin}
               onLogout={handleAdminLogout}
@@ -1960,7 +2068,25 @@ export function App() {
       activeCampaign.id !== masterCampaignId ||
       adminChecking
     ) {
-      return loadingScreen('Carregando mesa do Mestre...');
+      if (masterSection === 'map') {
+        return (
+          <div className="fixed inset-0 z-40 overflow-hidden bg-zinc-950 text-zinc-100">
+            <TacticalMapSkeleton variant="master" />
+          </div>
+        );
+      }
+      if (masterSection === 'evidence') {
+        return (
+          <div className="fixed inset-0 z-40 overflow-hidden bg-[#080b0a] text-zinc-100">
+            <EvidenceBoardSkeleton />
+          </div>
+        );
+      }
+      return (
+        <div className="fixed inset-0 z-40 overflow-auto bg-[#080b0a] text-zinc-100">
+          <SheetSkeleton label="Carregando fichas da mesa..." />
+        </div>
+      );
     }
 
     const playableChars = campaignChars.filter((c) => !c.isNpc);
@@ -2078,7 +2204,14 @@ export function App() {
       activeCampaign.id !== campId ||
       !sheet.id
     ) {
-      return loadingScreen('Conectando ao Mapa Tático...');
+      return (
+        <div className="fixed inset-0 z-30 overflow-hidden bg-zinc-950 text-zinc-100">
+          <TacticalMapSkeleton
+            variant="player"
+            label="Conectando ao Mapa Tático..."
+          />
+        </div>
+      );
     }
     return (
       <div className="fixed inset-0 z-30 overflow-hidden bg-zinc-950 text-zinc-100">
@@ -2089,7 +2222,7 @@ export function App() {
         >
           <TacticalMapTab engine={mapEngine} isReadOnly>
             <div
-              className="pointer-events-auto absolute left-4 top-4 z-30 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md"
+              className="pointer-events-auto absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md sm:left-4 sm:top-[max(1rem,env(safe-area-inset-top))]"
               onMouseDown={(e) => e.stopPropagation()}
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
@@ -2105,18 +2238,18 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => void handleChangeAgent()}
-                className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
-              >
-                Trocar Investigador
-              </button>
-              <button
-                type="button"
                 onClick={() => navigate('/')}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
               >
                 <ArrowLeft className="h-3 w-3" />
                 Início
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleChangeAgent()}
+                className="min-h-[40px] rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+              >
+                Trocar Investigador
               </button>
               <AudioMixer variant="compact" />
               <OnlineAvatars campaignId={activeCampaign.id} className="ml-1" />
@@ -2183,7 +2316,11 @@ export function App() {
       activeCampaign.id !== campId ||
       !sheet.id
     ) {
-      return loadingScreen('Conectando ao Quadro de Evidências...');
+      return (
+        <div className="fixed inset-0 z-30 overflow-hidden bg-[#080b0a] text-zinc-100">
+          <EvidenceBoardSkeleton />
+        </div>
+      );
     }
     return (
       <div className="fixed inset-0 z-30 overflow-hidden bg-[#080b0a] text-zinc-100">
@@ -2200,7 +2337,7 @@ export function App() {
         </PageTransition>
 
         <div
-          className="pointer-events-auto absolute left-4 top-4 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md"
+          className="pointer-events-auto absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 rounded-xl border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 shadow-xl backdrop-blur-md sm:left-4 sm:top-[max(1rem,env(safe-area-inset-top))]"
           onMouseDown={(e) => e.stopPropagation()}
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-argus-900 text-brass-400">
@@ -2217,14 +2354,14 @@ export function App() {
           <button
             type="button"
             onClick={() => void handleChangeAgent()}
-            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+            className="min-h-[40px] rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
           >
             Trocar Investigador
           </button>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
           >
             <ArrowLeft className="h-3 w-3" />
             Início
@@ -2299,7 +2436,9 @@ export function App() {
     shellActive = sheetContext === 'catalog' ? 'personagem' : 'inicio';
     shellRouteKey = `sheet-${sheetContext}-${sheet.id ?? 'novo'}`;
     shellWrapperClass = 'h-full';
-    shellContent = (
+    shellContent = pageLoading ? (
+      <SheetSkeleton />
+    ) : (
       <div className="epifania-dark epi-atmos min-h-full text-zinc-100">
         <SheetDock
           identity={sheet.identity}
@@ -2321,7 +2460,7 @@ export function App() {
                   <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-brass-400/90">
                     {headerCopy.eyebrow} • {fullName}
                   </p>
-                  <h1 className="mt-1 font-editorial text-3xl font-semibold tracking-tight text-white">
+                  <h1 className="mt-1 font-editorial text-2xl font-semibold tracking-tight text-white sm:text-3xl">
                     {headerCopy.title}
                   </h1>
                 </div>
@@ -2374,6 +2513,7 @@ export function App() {
               )}
 
               {activeTab === 'especialidades' && (
+                <FadeUp distance={10} duration={0.28}>
                 <EspecialidadesTab
                   talents={sheet.talents}
                   catalogAbilities={catalogAbilities}
@@ -2389,9 +2529,11 @@ export function App() {
                   onUpdatePotency={handleUpdateTalentPotency}
                   onInvokeDom={handleInvokeDomFromCatalog}
                 />
+                </FadeUp>
               )}
 
               {activeTab === 'inventario' && (
+                <FadeUp distance={10} duration={0.28}>
                 <EquipamentoTab
                   forca={sheet.attributes.FOR}
                   catalogItems={catalogItems}
@@ -2404,15 +2546,18 @@ export function App() {
                   onAddCustomItem={(item) => void handleAddCustomItem(item)}
                   onUpdateMoneyBalance={handleUpdateMoneyBalance}
                 />
+                </FadeUp>
               )}
 
               {activeTab === 'identidade' && (
+                <FadeUp distance={10} duration={0.28}>
                 <IdentidadeTab
                   identity={sheet.identity}
                   onUpdateIdentity={handleUpdateIdentity}
                   activeSubTab={identitySubTab}
                   onChangeSubTab={setIdentitySubTab}
                 />
+                </FadeUp>
               )}
 
               {activeTab === 'gm' &&

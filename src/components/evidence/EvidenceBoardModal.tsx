@@ -61,6 +61,11 @@ import type {
   EvidenceNodeKind,
 } from '../../types/evidence';
 import { useHudSound } from '../../sound/SoundProvider';
+import { Skeleton, SkeletonGroup, SkeletonImage } from '../ui/Skeleton';
+import {
+  DocumentRowSkeleton,
+  EvidenceBoardSkeleton,
+} from '../ui/LoadingSkeletons';
 
 interface EvidenceBoardModalProps {
   campaignId: string;
@@ -219,11 +224,12 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
           title="Abrir documento para leitura"
         >
           {doc?.kind === 'IMAGE' && doc.fileUrl ? (
-            <img
+            <SkeletonImage
               src={doc.fileUrl}
               alt={node.title}
               draggable={false}
-              className="h-[112px] w-full object-cover"
+              wrapperClassName="block h-[112px] w-full"
+              imgClassName="h-[112px] w-full object-cover"
             />
           ) : doc?.kind === 'PDF' ? (
             <div className="flex h-[112px] w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-[#3a2f22] to-[#191512] text-[#e5c16c]">
@@ -927,7 +933,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
   );
 
   return (
-    <div className="epifania-dark relative h-screen w-screen overflow-hidden bg-[#080b0a] text-zinc-100">
+    <div className="epifania-dark epi-app-h relative w-full overflow-hidden bg-[#080b0a] text-zinc-100">
       {error && (
         <div className="fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-950/90 px-3 py-1.5 text-[11px] text-rose-200 shadow-xl backdrop-blur-md">
           <span>{error}</span>
@@ -944,11 +950,34 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
       {/* Canvas infinito em tela cheia */}
       <div className="epi-evidence-board absolute inset-0">
           {loading ? (
-            <div className="flex h-full items-center justify-center gap-2 text-sm text-zinc-300">
-              <Loader2 className="h-5 w-5 animate-spin text-[#e5c16c]" />
-              Abrindo o quadro...
+            <EvidenceBoardSkeleton />
+          ) : !board && error ? (
+            <div className="flex h-full items-center justify-center p-4">
+              <div
+                role="alert"
+                className="w-full max-w-sm rounded-2xl border border-amber-500/20 bg-[#111c17]/95 p-5 text-center text-zinc-100 shadow-2xl"
+              >
+                <p className="font-editorial text-lg font-semibold text-white">
+                  Quadro indisponível
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  {error || 'Não foi possível carregar o quadro de evidências.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setError(null);
+                    void loadBoard();
+                  }}
+                  className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#d99b38] px-4 py-2 text-xs font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c]"
+                >
+                  Tentar novamente
+                </button>
+              </div>
             </div>
           ) : (
+            <div className="epi-fade-in h-full w-full">
             <ReactFlow<EvidenceFlowNode, WireFlowEdge>
               nodes={rfNodes}
               edges={rfEdges}
@@ -982,11 +1011,12 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
                 className="epi-evidence-controls"
               />
             </ReactFlow>
+            </div>
           )}
 
       {/* Gaveta Acervo de Documentos — abre pela esquerda, sem colidir com a dock direita */}
       <AnimatePresence>
-        {acervoOpen && board && (
+        {acervoOpen && (loading || board) && (
           <DeskSlide
             key="evidence-acervo-drawer"
             direction="left"
@@ -1008,6 +1038,17 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
                 </button>
               </div>
               <div className="epifania-scroll min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+                {loading || !board ? (
+                  <SkeletonGroup
+                    label="Carregando documentos do acervo..."
+                    className="space-y-2"
+                  >
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <DocumentRowSkeleton key={i} />
+                    ))}
+                  </SkeletonGroup>
+                ) : (
+                  <>
                 {board.documents.length === 0 && (
                   <p className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-zinc-400">
                     {isMaster
@@ -1100,6 +1141,8 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
                     </article>
                   );
                 })}
+                  </>
+                )}
               </div>
             </aside>
           </DeskSlide>
@@ -1109,7 +1152,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
       {!loading && board && board.nodes.length === 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-24 z-10 flex justify-center">
           <p className="rounded-xl border border-white/10 bg-black/60 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur">
-            Quadro vazio — crie notas, suspeitos ou locais, ou fixe um documento do Acervo.
+            Quadro vazio: crie notas, suspeitos ou locais, ou fixe um documento do Acervo.
           </p>
         </div>
       )}
@@ -1117,6 +1160,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
       </div>
 
       {/* Dock inferior central: toolbar do quadro (+ linha de navegação do Mestre) */}
+      {!loading && board && (
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex flex-col items-center gap-2 px-3">
         {showLinkHint && (
           <div className="pointer-events-auto flex max-w-[min(92vw,680px)] items-start gap-2 rounded-xl border border-[#d99b38]/25 bg-[#1e1509]/95 px-3 py-1.5 text-[11px] text-[#f3d18a] shadow-xl backdrop-blur-md">
@@ -1211,6 +1255,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         </div>
         {bottomBar}
       </div>
+      )}
 
       <AnimatePresence>
         {uploadOpen && isMaster && (
@@ -1353,7 +1398,7 @@ const EvidenceUploadModal: React.FC<{
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex.: Recorte de jornal — O Farol"
+              placeholder="Ex.: Recorte de jornal: O Farol"
               className="w-full rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#d99b38] focus:outline-none"
             />
           </label>
@@ -1373,7 +1418,7 @@ const EvidenceUploadModal: React.FC<{
           {mode === 'file' ? (
             <div>
               <span className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
-                Arquivo (PNG, JPG, WebP ou PDF — até 15MB)
+                Arquivo (PNG, JPG, WebP ou PDF, até 15MB)
               </span>
               <input
                 ref={fileRef}
@@ -1461,6 +1506,32 @@ const EvidenceLightbox: React.FC<{
   doc: EvidenceDocument;
   onClose: () => void;
 }> = ({ doc, onClose }) => {
+  const [imgState, setImgState] = useState<'loading' | 'ready' | 'error'>(
+    'loading'
+  );
+  const [pdfLoaded, setPdfLoaded] = useState(false);
+
+  useEffect(() => {
+    setImgState('loading');
+    setPdfLoaded(false);
+  }, [doc.id]);
+
+  // Timeout encerra o skeleton de imagem e mostra fallback amigável.
+  useEffect(() => {
+    if (doc.kind !== 'IMAGE' || !doc.fileUrl) return;
+    const timer = window.setTimeout(() => {
+      setImgState((s) => (s === 'loading' ? 'error' : s));
+    }, 20000);
+    return () => window.clearTimeout(timer);
+  }, [doc.id, doc.kind, doc.fileUrl]);
+
+  // PDF: o skeleton some no onLoad ou após 8s (o iframe segue carregando).
+  useEffect(() => {
+    if (doc.kind !== 'PDF' || !doc.fileUrl) return;
+    const timer = window.setTimeout(() => setPdfLoaded(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [doc.id, doc.kind, doc.fileUrl]);
+
   return (
     <div
       className="epifania-dark fixed inset-0 z-[96] flex items-center justify-center bg-black/85 p-3 text-zinc-100 backdrop-blur-md sm:p-6"
@@ -1502,19 +1573,58 @@ const EvidenceLightbox: React.FC<{
 
         <div className="epifania-scroll min-h-0 flex-1 overflow-auto bg-[#080b0a]">
           {doc.kind === 'IMAGE' && doc.fileUrl ? (
-            <div className="flex min-h-full items-center justify-center p-4">
-              <img
-                src={doc.fileUrl}
-                alt={doc.title}
-                className="max-h-none max-w-full rounded shadow-2xl"
-              />
+            <div className="relative flex min-h-[60vh] items-center justify-center p-4">
+              {imgState === 'loading' && (
+                <div
+                  role="status"
+                  aria-busy="true"
+                  className="epi-fade-in absolute inset-0 z-10 flex items-center justify-center p-4"
+                >
+                  <span className="sr-only">Carregando documento...</span>
+                  <Skeleton className="h-full max-h-[70vh] w-full max-w-3xl rounded-lg" />
+                </div>
+              )}
+              {imgState === 'error' ? (
+                <p
+                  role="alert"
+                  className="max-w-sm rounded-xl border border-amber-500/20 bg-[#111c17]/90 px-4 py-3 text-center text-xs leading-relaxed text-zinc-300"
+                >
+                  Não foi possível exibir esta imagem. Use "Abrir em nova aba"
+                  para tentar pelo arquivo original.
+                </p>
+              ) : (
+                <img
+                  src={doc.fileUrl}
+                  alt={doc.title}
+                  onLoad={() => setImgState('ready')}
+                  onError={() => setImgState('error')}
+                  className={`max-h-none max-w-full rounded shadow-2xl transition-opacity duration-200 ${
+                    imgState === 'ready' ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              )}
             </div>
           ) : doc.kind === 'PDF' && doc.fileUrl ? (
-            <iframe
-              src={doc.fileUrl}
-              title={doc.title}
-              className="h-full min-h-[70vh] w-full border-0 bg-zinc-900"
-            />
+            <div className="relative h-full min-h-[70vh] w-full">
+              {!pdfLoaded && (
+                <div
+                  role="status"
+                  aria-busy="true"
+                  className="epi-fade-in absolute inset-0 z-10 flex items-center justify-center bg-[#080b0a] p-6"
+                >
+                  <span className="sr-only">Carregando documento PDF...</span>
+                  <Skeleton className="h-full max-h-[70vh] w-full max-w-3xl rounded-lg" />
+                </div>
+              )}
+              <iframe
+                src={doc.fileUrl}
+                title={doc.title}
+                onLoad={() => setPdfLoaded(true)}
+                className={`h-full min-h-[70vh] w-full border-0 bg-zinc-900 transition-opacity duration-200 ${
+                  pdfLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            </div>
           ) : (
             <div className="flex min-h-full items-center justify-center p-6">
               <article

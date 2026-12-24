@@ -6,17 +6,20 @@ import App from './App.tsx';
 import { CursorGoldTrail } from './components/CursorGoldTrail.tsx';
 import { CustomCursor } from './components/CustomCursor.tsx';
 import { SoundProvider } from './sound/SoundProvider.tsx';
+import { TableConnectionProvider } from './lib/TableConnectionProvider.tsx';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <MotionConfig reducedMotion="user">
-        <SoundProvider>
-          <App />
-          <CursorGoldTrail />
-          <CustomCursor />
-        </SoundProvider>
+        <TableConnectionProvider>
+          <SoundProvider>
+            <App />
+            <CursorGoldTrail />
+            <CustomCursor />
+          </SoundProvider>
+        </TableConnectionProvider>
       </MotionConfig>
     </BrowserRouter>
   </StrictMode>

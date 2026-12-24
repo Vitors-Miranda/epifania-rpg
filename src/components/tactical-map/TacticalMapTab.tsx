@@ -7,6 +7,7 @@ import type { MasterScenesController } from './useMasterScenes';
 import { TokenControls } from './TokenControls';
 import { Toolbar } from './Toolbar';
 import type { MapEngine } from './useMapEngine';
+import { TacticalMapSkeleton } from '../ui/LoadingSkeletons';
 
 interface TacticalMapTabProps {
   engine: MapEngine;
@@ -34,6 +35,24 @@ export const TacticalMapTab: React.FC<TacticalMapTabProps> = ({
   const selectedToken = !isReadOnly
     ? state.tokens.find((t) => t.id === state.selectedTokenId) ?? null
     : null;
+
+  // Carga inicial das cenas do Mestre: skeleton em tela cheia até a cena
+  // ativa (mapa + fog + tokens) estar pronta.
+  const showSceneSkeleton = Boolean(
+    scenesController && scenesController.isBusy && !scenesController.editingSceneId
+  );
+  if (showSceneSkeleton) {
+    return (
+      <section
+        aria-label={
+          isReadOnly ? 'Mapa Tático (Visualização)' : 'Mapa Tático do Mestre'
+        }
+        className="relative h-full min-h-0 w-full flex-1 overflow-hidden bg-zinc-950 text-zinc-100 select-none"
+      >
+        <TacticalMapSkeleton variant={isReadOnly ? 'player' : 'master'} />
+      </section>
+    );
+  }
 
   return (
     <section

@@ -6,10 +6,27 @@ import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
 import { ActiveMusicMode, CampaignRole, EvidenceCreatorRole, EvidenceDocKind, EvidenceNodeKind, MusicCategory, PrismaClient, SceneMusicMode, SceneTokenKind, } from '@prisma/client';
+import { STORAGE_DRIVER, getPrivateSignedUrl, persistPrivateUpload, removeStoredFile, } from './storage.js';
 const prisma = new PrismaClient();
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
-app.use(cors({ origin: true, credentials: true }));
+// Atrás do Cloudflare Tunnel / proxy reverso: confiar no primeiro proxy.
+app.set('trust proxy', 1);
+// CORS restrito por ALLOWED_ORIGINS (ex.: https://seudominio.com,http://localhost:5173).
+const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+app.use(cors({
+    origin(origin, callback) {
+        if (!origin || ALLOWED_ORIGINS.length === 0) {
+            callback(null, true);
+            return;
+        }
+        callback(null, ALLOWED_ORIGINS.includes(origin));
+    },
+    credentials: true,
+}));
 app.use(express.json({ limit: '15mb' }));
 // ============================================================================
 // ADMIN UNIVERSAL (MESTRE) — cookie HttpOnly assinado por HMAC (30 dias)
@@ -75,13 +92,26 @@ function isAdminRequest(req) {
     return verifyAdminToken(readCookie(req, ADMIN_COOKIE));
 }
 function adminCookieOptions(req) {
-    const secure = process.env.NODE_ENV === 'production' ||
-        req.header('x-forwarded-proto') === 'https';
+    const isProd = process.env.NODE_ENV === 'production';
+    const secure = isProd || req.header('x-forwarded-proto') === 'https';
+    // Subdomínios do mesmo domínio (seudominio.com <-> mesa.seudominio.com) são
+    // same-site: 'lax' funciona. Use COOKIE_SAME_SITE=none se o frontend estiver
+    // em outro domínio registrável (exige secure=true).
+    const requestedSameSite = String(process.env.COOKIE_SAME_SITE || '')
+        .toLowerCase()
+        .trim();
+    const sameSite = requestedSameSite === 'none' || requestedSameSite === 'strict'
+        ? requestedSameSite
+        : 'lax';
+    const cookieDomain = isProd
+        ? String(process.env.COOKIE_DOMAIN || '').trim()
+        : '';
     return {
         httpOnly: true,
-        sameSite: 'lax',
-        secure,
+        sameSite,
+        secure: sameSite === 'none' ? true : secure,
         path: '/',
+        ...(cookieDomain ? { domain: cookieDomain } : {}),
     };
 }
 const requireMaster = (req, res, next) => {
@@ -537,14 +567,9 @@ function formatCharacterResponse(char) {
         lastSavedAt: char.updatedAt.toISOString(),
     };
 }
-app.get('/api/health', async (_req, res) => {
-    try {
-        await prisma.$queryRaw `SELECT 1`;
-        res.json({ ok: true, database: 'connected' });
-    }
-    catch (error) {
-        res.status(500).json({ ok: false, error: String(error) });
-    }
+// Health check público e leve da Mesa ao Vivo (sem segredos nem dados).
+app.get('/api/health', (_req, res) => {
+    res.json({ service: 'table', status: 'ok', timestamp: new Date().toISOString() });
 });
 // Catálogos (itens e habilidades pré-populados + customizados)
 app.get('/api/catalog', async (_req, res) => {
@@ -891,9 +916,9 @@ app.post('/api/characters', async (req, res) => {
         res.status(500).json({ error: 'Falha ao salvar novo investigador.' });
     }
 });
-app.put('/api/characters/:id', async (req, res) => {
+const updateCharacterHandler = async (req, res) => {
     try {
-        const id = req.params.id;
+        const id = String(req.params.id);
         const sessionId = getSessionId(req);
         const campaignId = getCampaignIdHeader(req);
         const payload = req.body;
@@ -1039,7 +1064,10 @@ app.put('/api/characters/:id', async (req, res) => {
         console.error('Erro ao atualizar personagem:', error);
         res.status(500).json({ error: 'Falha ao atualizar investigador.' });
     }
-});
+};
+// PATCH (novo cliente) e PUT (compatibilidade) usam o mesmo handler.
+app.put('/api/characters/:id', updateCharacterHandler);
+app.patch('/api/characters/:id', updateCharacterHandler);
 app.delete('/api/characters/:id', async (req, res) => {
     try {
         const id = req.params.id;
@@ -3176,6 +3204,9 @@ app.post('/api/campaigns/:id/evidence/documents', requireMaster, evidenceSingleU
             return;
         }
         const file = req.file;
+        const storedEvidencePath = file
+            ? await persistPrivateUpload('evidence', file)
+            : null;
         let kind = EvidenceDocKind.TEXT;
         if (file) {
             kind =
@@ -3209,7 +3240,7 @@ app.post('/api/campaigns/:id/evidence/documents', requireMaster, evidenceSingleU
                 title,
                 description,
                 kind,
-                storagePath: file ? path.basename(file.path) : null,
+                storagePath: storedEvidencePath,
                 originalName: file ? file.originalname : null,
                 mimeType: file ? file.mimetype : null,
                 sizeBytes: file ? file.size : null,
@@ -3319,15 +3350,7 @@ app.delete('/api/campaigns/:id/evidence/documents/:docId', requireMaster, async 
             return;
         }
         await prisma.evidenceDocument.delete({ where: { id: docId } });
-        if (existing.storagePath) {
-            const filePath = path.join(EVIDENCE_DIR, path.basename(existing.storagePath));
-            try {
-                fs.unlinkSync(filePath);
-            }
-            catch {
-                // arquivo já ausente
-            }
-        }
+        await removeStoredFile('evidence', existing.storagePath, EVIDENCE_DIR);
         broadcastCampaignEvent(campaignId, 'evidence_updated', {
             type: 'document_deleted',
         });
@@ -3361,6 +3384,13 @@ app.get('/api/campaigns/:id/evidence/files/:docId', async (req, res) => {
         }
         if (!doc.storagePath) {
             res.status(404).json({ error: 'Este documento não tem arquivo.' });
+            return;
+        }
+        // R2 privado: só emite presigned GET após a verificação de permissão acima.
+        const signedUrl = await getPrivateSignedUrl('evidence', doc.storagePath, 900);
+        if (signedUrl) {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.redirect(302, signedUrl);
             return;
         }
         const filePath = path.join(EVIDENCE_DIR, path.basename(doc.storagePath));
@@ -3908,12 +3938,13 @@ app.post('/api/audio/tracks', requireMaster, runMusicUpload, async (req, res) =>
                 (bodyTitle && uploaded.length === 1 ? bodyTitle : '') ||
                 'Faixa sem título';
             const ext = path.extname(file.filename).toLowerCase();
+            const storedMusicPath = await persistPrivateUpload('music', file);
             const track = await prisma.musicTrack.create({
                 data: {
                     title,
                     category: metaCategory,
                     durationSec: metaDuration ?? bodyDuration,
-                    storagePath: file.filename,
+                    storagePath: storedMusicPath,
                     originalName: file.originalname || null,
                     mimeType: file.mimetype && file.mimetype.startsWith('audio/')
                         ? file.mimetype
@@ -4006,14 +4037,7 @@ app.delete('/api/audio/tracks/:trackId', requireMaster, async (req, res) => {
             return;
         }
         await prisma.musicTrack.delete({ where: { id: trackId } });
-        try {
-            const filePath = path.join(MUSIC_DIR, path.basename(track.storagePath));
-            if (fs.existsSync(filePath))
-                fs.unlinkSync(filePath);
-        }
-        catch {
-            // arquivo já ausente: ignora
-        }
+        await removeStoredFile('music', track.storagePath, MUSIC_DIR);
         const state = await prisma.systemAudioState.findUnique({
             where: { id: 'global' },
         });
@@ -4117,6 +4141,12 @@ app.get('/api/audio/tracks/:trackId/stream', async (req, res) => {
         });
         if (!track) {
             res.status(404).json({ error: 'Música não encontrada.' });
+            return;
+        }
+        // R2 privado: redireciona para presigned GET (suporta Range/206 nativo).
+        const signedUrl = await getPrivateSignedUrl('music', track.storagePath, 3600);
+        if (signedUrl) {
+            res.redirect(302, signedUrl);
             return;
         }
         const absPath = path.join(MUSIC_DIR, path.basename(track.storagePath));
@@ -4397,11 +4427,47 @@ async function broadcastSceneUpdated(sceneId) {
         });
     }
 }
-// Serve imagens de cena enviadas por upload (nome UUID não adivinhável).
-app.get('/api/scene-assets/:fileName', (req, res) => {
+// Serve imagens de cena (bucket privado em R2: exige Mestre ou cena ativa).
+app.get('/api/scene-assets/:fileName', async (req, res) => {
     const fileName = path.basename(String(req.params.fileName || ''));
+    if (!fileName) {
+        res.status(404).json({ error: 'Imagem não encontrada.' });
+        return;
+    }
+    if (STORAGE_DRIVER === 'r2') {
+        try {
+            const scene = await prisma.tacticalScene.findFirst({
+                where: { backgroundUrl: { contains: fileName } },
+                select: {
+                    id: true,
+                    campaign: { select: { activeSceneId: true } },
+                },
+            });
+            if (!scene) {
+                res.status(404).json({ error: 'Imagem não encontrada.' });
+                return;
+            }
+            const isActiveScene = scene.campaign.activeSceneId === scene.id;
+            if (!isAdminRequest(req) && !isActiveScene) {
+                res.status(403).json({ error: 'Mapa não disponível para jogadores.' });
+                return;
+            }
+            const signedUrl = await getPrivateSignedUrl('scene', fileName, 900);
+            if (!signedUrl) {
+                res.status(404).json({ error: 'Imagem não encontrada.' });
+                return;
+            }
+            res.redirect(302, signedUrl);
+            return;
+        }
+        catch (error) {
+            console.error('Erro ao servir imagem de cena:', error);
+            res.status(500).json({ error: 'Falha ao abrir a imagem.' });
+            return;
+        }
+    }
     const absPath = path.join(SCENES_DIR, fileName);
-    if (!fileName || !fs.existsSync(absPath)) {
+    if (!fs.existsSync(absPath)) {
         res.status(404).json({ error: 'Imagem não encontrada.' });
         return;
     }
@@ -4492,8 +4558,11 @@ app.post('/api/campaigns/:id/scenes', requireMaster, sceneSingleUpload, async (r
             : null;
         const grid = (body.grid && typeof body.grid === 'object' ? body.grid : {});
         const bgFromBridge = body.backgroundUrl ? String(body.backgroundUrl) : null;
-        const backgroundUrl = file
-            ? `/api/scene-assets/${file.filename}`
+        const storedBgPath = file
+            ? await persistPrivateUpload('scene', file)
+            : null;
+        const backgroundUrl = storedBgPath
+            ? `/api/scene-assets/${path.basename(storedBgPath)}`
             : bgFromBridge;
         const created = await prisma.tacticalScene.create({
             data: {

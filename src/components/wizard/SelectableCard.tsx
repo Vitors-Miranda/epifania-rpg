@@ -49,7 +49,7 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
           onSelect();
         }
       }}
-      className={`epi-hover-card epi-hover-card--sm group relative flex flex-col justify-between overflow-hidden rounded-xl border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 ${
+      className={`epi-hover-card epi-hover-card--sm group relative flex h-auto min-h-fit shrink-0 flex-col justify-between overflow-hidden rounded-xl border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 ${
         selected
           ? 'border-brass-400/70 bg-brass-500/[0.08] ring-1 ring-brass-400/25'
           : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.04]'

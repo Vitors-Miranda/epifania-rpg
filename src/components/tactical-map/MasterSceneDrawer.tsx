@@ -18,6 +18,8 @@ import {
 import type { MasterScenesController } from './useMasterScenes';
 import type { SceneMusicMode } from '../../types/scene';
 import { DeskSlide } from '../motion/MotionPrimitives';
+import { SkeletonGroup, SkeletonImage } from '../ui/Skeleton';
+import { SceneRowSkeleton } from '../ui/LoadingSkeletons';
 
 interface MasterSceneDrawerProps {
   controller: MasterScenesController;
@@ -209,6 +211,14 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
 
           {/* Lista de cenas */}
           <section className="space-y-1.5">
+            {isBusy && scenes.length === 0 ? (
+              <SkeletonGroup label="Carregando cenas..." className="space-y-1.5">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <SceneRowSkeleton key={i} />
+                ))}
+              </SkeletonGroup>
+            ) : (
+              <>
             {scenes.length === 0 && (
               <p className="text-[11px] text-zinc-500">Nenhuma cena ainda.</p>
             )}
@@ -232,10 +242,12 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
                   >
                     <span className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40">
                       {scene.thumbnailUrl ? (
-                        <img
+                        <SkeletonImage
                           src={scene.thumbnailUrl}
                           alt=""
-                          className="h-full w-full object-cover"
+                          wrapperClassName="h-full w-full"
+                          imgClassName="h-full w-full object-cover"
+                          fallback={<CloudFog className="h-4 w-4 text-zinc-600" />}
                         />
                       ) : (
                         <CloudFog className="h-4 w-4 text-zinc-600" />
@@ -320,6 +332,8 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
                 </div>
               );
             })}
+              </>
+            )}
           </section>
 
           {/* Ajustes da cena em edição */}
@@ -502,10 +516,12 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
               >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40">
                   {token.imageUrl ? (
-                    <img
+                    <SkeletonImage
                       src={token.imageUrl}
                       alt=""
-                      className="h-full w-full object-cover"
+                      wrapperClassName="h-full w-full"
+                      imgClassName="h-full w-full object-cover"
+                      fallback={<Users className="h-3.5 w-3.5 text-zinc-500" />}
                     />
                   ) : (
                     <Users className="h-3.5 w-3.5 text-zinc-500" />

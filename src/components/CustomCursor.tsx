@@ -24,7 +24,7 @@ export const CustomCursor: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
-    const pointerHover = window.matchMedia('(pointer: fine) and (hover: hover)');
+    const pointerHover = window.matchMedia('(any-pointer: fine) and (any-hover: hover)');
     const apply = () => {
       const active = pointerHover.matches;
       setEnabled(active);

@@ -201,7 +201,7 @@ export const InvestigatorPicker: React.FC<InvestigatorPickerProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-parchment-100 text-stone-900">
+    <div className="epi-min-h-dvh bg-parchment-100 text-stone-900">
       <header className="border-b border-parchment-300 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-4">
           <div className="flex items-center gap-3">

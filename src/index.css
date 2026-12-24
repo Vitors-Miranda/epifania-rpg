@@ -35,6 +35,59 @@ body,
   background-color: var(--epi-deep);
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Alturas reais de viewport (fallback 100vh para navegadores antigos) */
+@layer utilities {
+  .epi-app-h {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .epi-min-h-dvh {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+}
+
+/* Shell do Onboarding: 1 viewport fixo no desktop; scroll natural no mobile */
+.epi-onboarding-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+@media (min-width: 1024px) {
+  .epi-onboarding-shell {
+    height: calc(100vh - 2rem);
+    height: calc(100dvh - 2rem);
+    max-height: 820px;
+    min-height: 600px;
+    overflow: hidden;
+  }
+}
+
+/* Áreas seguras (notch / barra inferior do iOS e Android) */
+.epi-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.epi-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* iOS: evita zoom automático ao focar campos (fonte >= 16px no mobile) */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -314,6 +367,67 @@ body,
   .epi-hover-card:hover .epi-art,
   .group:hover .epi-art {
     transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   Skeletons de carregamento (tema Epifania) e crossfade sem deslocamento
+   ========================================================================== */
+.epi-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #111c17;
+  background-color: rgba(17, 28, 23, 0.62);
+  border: 1px solid rgba(245, 158, 11, 0.1);
+}
+.epi-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    115deg,
+    transparent 18%,
+    rgba(217, 155, 56, 0.08) 42%,
+    rgba(217, 155, 56, 0.12) 52%,
+    rgba(217, 155, 56, 0.08) 62%,
+    transparent 82%
+  );
+  animation: epi-skeleton-shimmer 1.9s linear infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+@keyframes epi-skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+.epi-fade-in {
+  animation: epi-fade-in 220ms ease-out both;
+}
+@keyframes epi-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .epi-skeleton::after {
+    animation: none !important;
+    transform: none;
+    opacity: 0;
+  }
+  .epi-skeleton {
+    opacity: 0.88;
+  }
+  .epi-fade-in {
+    animation: none !important;
+    opacity: 1;
   }
 }
 

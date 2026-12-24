@@ -86,7 +86,7 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
   const canPlayerEnter = isPlayer && campaign.status === 'ACTIVE';
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-parchment-100 text-stone-900">
+    <div className="epi-app-h flex w-full flex-col overflow-hidden bg-parchment-100 text-stone-900">
       {/* Cabeçalho do Lobby */}
       <header className="shrink-0 border-b border-parchment-300 bg-white px-6 py-3">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
@@ -210,7 +210,7 @@ export const CampaignLobby: React.FC<CampaignLobbyProps> = ({
                         </span>
                         <div>
                           <p className="text-xs font-semibold text-stone-600">
-                            Slot de Jogador #{slotNum} — Disponível
+                            Slot de Jogador #{slotNum} • Disponível
                           </p>
                           <p className="text-[10px] text-stone-400">
                             Clique para assumir este assento como Jogador

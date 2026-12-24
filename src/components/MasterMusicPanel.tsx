@@ -31,6 +31,8 @@ import {
 } from '../types/audio';
 import { useHudSound } from '../sound/SoundProvider';
 import { SoftScaleIn, StaggerItem } from './motion/MotionPrimitives';
+import { SkeletonGroup } from './ui/Skeleton';
+import { MusicRowSkeleton } from './ui/LoadingSkeletons';
 
 interface MasterMusicPanelProps {
   /** Embutido no painel /mestre (sem moldura de modal). */
@@ -491,10 +493,11 @@ export const MasterMusicPanel: React.FC<MasterMusicPanelProps> = ({
       {/* Lista de músicas */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-400">
-            <Loader2 className="h-4 w-4 animate-spin text-brass-400" />
-            Carregando músicas...
-          </div>
+          <SkeletonGroup label="Carregando músicas..." className="space-y-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <MusicRowSkeleton key={i} />
+            ))}
+          </SkeletonGroup>
         ) : filteredTracks.length === 0 ? (
           <p className="rounded-lg border border-dashed border-white/10 px-3 py-6 text-center text-[11px] text-zinc-500">
             {tracks.length === 0

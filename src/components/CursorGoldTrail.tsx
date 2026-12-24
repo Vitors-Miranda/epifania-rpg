@@ -4,12 +4,12 @@ import { createPortal } from 'react-dom';
 export const CURSOR_TRAIL_STORAGE_KEY = 'argus_cursor_trail';
 export const CURSOR_TRAIL_EVENT = 'argus:cursor-trail-change';
 
-const DARK_COLORS = ['#fff3c4', '#f4d06f', '#d99b38', '#b87e24'] as const;
-const LIGHT_COLORS = ['#b87e24', '#9a6312', '#d99b38', '#78480a'] as const;
+const DARK_COLORS = ['#ffe9a8', '#ffd76a', '#f0b347', '#d99b38'] as const;
+const LIGHT_COLORS = ['#8a5a12', '#6f4708', '#b87e24', '#9a6312'] as const;
 
 const MAX_PARTICLES = 120;
 const MAX_TRAIL_POINTS = 11;
-const TRAIL_LIFE_MS = 150;
+const TRAIL_LIFE_MS = 170;
 const LIGHT_SURFACE_SELECTOR =
   '.epifania-book-scroll, [data-cursor-surface="light"], textarea[aria-label="Texto da caderneta de campo"]';
 
@@ -65,7 +65,7 @@ function detectLightSurface(target: EventTarget | null): boolean {
  * - Camada fixed inset-0 pointer-events-none z-[99] logo abaixo do CustomCursor (z-[100]).
  * - Interpola movimentos rápidos, aplica deriva lateral + flutuação suave para cima.
  * - Zero CPU em repouso: o loop requestAnimationFrame para automaticamente quando vazio.
- * - Desativado em dispositivos sem mouse fino/hover ou com prefers-reduced-motion.
+ * - Desativado em dispositivos sem mouse fino (any-pointer: fine) ou com prefers-reduced-motion.
  */
 export const CursorGoldTrail: React.FC = () => {
   const [active, setActive] = useState(false);
@@ -75,7 +75,9 @@ export const CursorGoldTrail: React.FC = () => {
     setMounted(true);
     if (typeof window === 'undefined' || !window.matchMedia) return;
 
-    const pointerMq = window.matchMedia('(pointer: fine) and (hover: hover)');
+    // `any-pointer: fine` cobre notebooks com tela touch + mouse conectado
+    // (onde o ponteiro principal pode ser reportado como coarse).
+    const pointerMq = window.matchMedia('(any-pointer: fine)');
     const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const evaluate = () => {
@@ -152,7 +154,7 @@ export const CursorGoldTrail: React.FC = () => {
           y,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed - 12,
-          size: 1.2 + Math.random() * 1.8,
+          size: 1.6 + Math.random() * 1.9,
           color,
           life: maxLife,
           maxLife,
@@ -166,7 +168,7 @@ export const CursorGoldTrail: React.FC = () => {
         y: y + (Math.random() - 0.5) * 3,
         vx: (Math.random() - 0.5) * 20,
         vy: -(8 + Math.random() * 18),
-        size: 1 + Math.random() * 2,
+        size: 1.5 + Math.random() * 1.7,
         color,
         life: maxLife,
         maxLife,
@@ -211,13 +213,13 @@ export const CursorGoldTrail: React.FC = () => {
           const b = trail[i];
           const progress = i / trail.length;
           const lifeRatio = Math.max(0, Math.min(a.life, b.life) / TRAIL_LIFE_MS);
-          const alpha = Math.min(0.24, lifeRatio * progress * 0.25);
+          const alpha = Math.min(0.45, lifeRatio * progress * 0.45);
           if (alpha <= 0.005) continue;
 
           ctx.strokeStyle = b.lightSurface
             ? `rgba(184, 126, 36, ${alpha.toFixed(3)})`
             : `rgba(244, 208, 111, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = 0.8 + progress * 0.9;
+          ctx.lineWidth = 1 + progress * 1.2;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
@@ -251,7 +253,10 @@ export const CursorGoldTrail: React.FC = () => {
           usingLighter = wantLighter;
         }
 
-        ctx.globalAlpha = Math.max(0, Math.min(p.lightSurface ? 0.88 : 0.82, ratio));
+        ctx.globalAlpha = Math.max(
+          0,
+          Math.min(p.lightSurface ? 0.9 : 0.94, ratio * 1.15)
+        );
         ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
@@ -301,7 +306,10 @@ export const CursorGoldTrail: React.FC = () => {
       const dx = x - lastX;
       const dy = y - lastY;
       const dist = Math.hypot(dx, dy);
-      if (dist < 2) return;
+      if (dist < 2) {
+        ensureLoop();
+        return;
+      }
 
       // Interpola pontos em movimentos rápidos para não deixar buracos
       const spacing = 7;

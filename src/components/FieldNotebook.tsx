@@ -107,7 +107,7 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
   };
 
   const appendSceneStamp = () => {
-    const stamp = `— [Cena • ${formatSceneStamp(new Date())}]`;
+    const stamp = `[Cena • ${formatSceneStamp(new Date())}]`;
     let separator = '';
     if (content.length > 0) {
       if (content.endsWith('\n\n')) separator = '';
@@ -297,7 +297,7 @@ export const FieldNotebook: React.FC<FieldNotebookProps> = ({
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-[#cbd5e1] bg-[#ffffff] px-2 py-1 font-mono text-[9px] font-semibold uppercase tracking-wide text-[#1f2937] transition hover:border-[#132a21] hover:bg-[#f1f5f9]"
         >
           <Clock className="h-3 w-3 text-[#b45309]" />
-          Carimbo de cena — data e hora no fim da nota
+          Carimbo de cena: data e hora no fim da nota
         </button>
       </div>
 

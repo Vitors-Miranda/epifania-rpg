@@ -88,7 +88,7 @@ function parseClues(content: string): Record<ClueKey, string[]> {
     if (!match) return;
     const key = match[1].toUpperCase() as ClueKey;
     const text = match[2].trim();
-    groups[key].push(text || '—');
+    groups[key].push(text || '...');
   });
   return groups;
 }
@@ -695,7 +695,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     {
       id: 'dossie',
       label: 'Dossiê',
-      title: 'Dossiê — Ficha + Inventário',
+      title: 'Dossiê • Ficha + Inventário',
       icon: IdCard,
       bg: '#6b4a2a',
       text: '#f6ead2',
@@ -703,7 +703,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     {
       id: 'anotacoes',
       label: 'Anotações',
-      title: 'Anotações — Caderneta de Campo',
+      title: 'Anotações • Caderneta de Campo',
       icon: BookOpen,
       bg: '#7a3a2e',
       text: '#f8e6da',

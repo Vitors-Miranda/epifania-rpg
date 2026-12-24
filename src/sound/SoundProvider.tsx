@@ -8,6 +8,8 @@ import React, {
   useState,
 } from 'react';
 import type { SystemAudioState } from '../types/audio';
+import { TABLE_API_BASE } from '../lib/env';
+import { useTableStatus } from '../lib/TableConnectionProvider';
 
 /* -------------------------------------------------------------------------- */
 /*  Catálogo tipado de SFX                                                    */
@@ -187,9 +189,7 @@ const PITCH_MAX = 1.06;
 const AUDIO_PREFS_KEY = 'argus_audio_prefs';
 const LEGACY_MUTE_KEY = 'argus_hud_muted_v1';
 
-const AUDIO_API_BASE =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ||
-  '/api';
+const AUDIO_API_BASE = TABLE_API_BASE;
 
 const HOVER_SELECTOR = '[data-hud="hover"]';
 const CLICK_SELECTOR = '[data-hud-click]';
@@ -324,6 +324,7 @@ interface DeckFallback {
 export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const { status: tableStatus } = useTableStatus();
   const [prefs, setPrefs] = useState<AudioPrefs>(() => readPrefs());
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -700,6 +701,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
   /* ------------------------- Polling do estado global --------------------- */
 
   const refreshAudioState = useCallback(async () => {
+    if (tableStatus !== 'online') return;
     try {
       const response = await fetch(`${AUDIO_API_BASE}/audio/state`, {
         credentials: 'include',
@@ -723,9 +725,18 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch {
       // offline ou API indisponível: mantém o estado atual em silêncio
     }
-  }, []);
+  }, [tableStatus]);
 
   useEffect(() => {
+    if (tableStatus !== 'online') {
+      // Mesa offline: mantém apenas a música padrão local e os SFX locais.
+      setSystemAudio((prev) =>
+        prev.activeMode === 'DEFAULT' && prev.activeTrackId === null
+          ? prev
+          : DEFAULT_SYSTEM_AUDIO
+      );
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       if (!cancelled) await refreshAudioState();
@@ -741,7 +752,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [refreshAudioState]);
+  }, [refreshAudioState, tableStatus]);
 
   /* ------------------------------- Ações UI ------------------------------- */
 

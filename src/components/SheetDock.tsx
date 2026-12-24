@@ -88,14 +88,15 @@ export const SheetDock: React.FC<SheetDockProps> = ({
       : 'sepia-[0.7] contrast-110';
 
   return (
-    <div className="sticky top-0 z-30 px-4 pb-2 pt-4 sm:px-6">
+    <div className="sticky top-0 z-30 px-4 pb-2 pt-2 sm:px-6 lg:pt-4">
       <div className="mx-auto flex max-w-[1440px] items-center gap-2">
         {/* Voltar */}
         <button
           type="button"
           onClick={onReturnToHub}
           title="Voltar à seleção de investigadores"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-[#0c110f]/80 px-3.5 py-2 text-[11px] font-semibold text-zinc-300 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-md transition hover:border-brass-400/50 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50"
+          aria-label="Voltar à seleção de investigadores"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-[#0c110f]/80 px-3.5 py-2 text-[11px] font-semibold text-zinc-300 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-md transition hover:border-brass-400/50 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 lg:min-h-0"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Investigadores</span>
@@ -154,7 +155,7 @@ export const SheetDock: React.FC<SheetDockProps> = ({
                   aria-selected={isActive}
                   data-hud-click="tab"
                   onClick={() => onSelectTab(item.id)}
-                  className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 ${
+                  className={`relative inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 lg:min-h-0 lg:py-1.5 ${
                     isActive
                       ? 'text-argus-950'
                       : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'

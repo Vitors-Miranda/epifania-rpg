@@ -14,7 +14,7 @@ interface StepTransitionProps {
 
 /**
  * Transição sutil entre etapas do Onboarding com AnimatePresence (mode="wait"):
- * opacity + deslocamento contido de 8px em 200ms.
+ * opacity + deslocamento contido de 10px em 240ms (saída em 180ms).
  */
 export const StepTransition: React.FC<StepTransitionProps> = ({
   stepKey,
@@ -23,7 +23,7 @@ export const StepTransition: React.FC<StepTransitionProps> = ({
   className = '',
 }) => {
   const reduced = useReducedMotion();
-  const offset = direction === 'forward' ? 8 : -8;
+  const offset = direction === 'forward' ? 10 : -10;
 
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -34,7 +34,7 @@ export const StepTransition: React.FC<StepTransitionProps> = ({
         animate={{
           opacity: 1,
           x: 0,
-          transition: { duration: reduced ? 0 : 0.2, ease: MOTION_EASE },
+          transition: { duration: reduced ? 0 : 0.24, ease: MOTION_EASE },
         }}
         exit={
           reduced
@@ -42,7 +42,7 @@ export const StepTransition: React.FC<StepTransitionProps> = ({
             : {
                 opacity: 0,
                 x: -offset,
-                transition: { duration: 0.15, ease: MOTION_EASE },
+                transition: { duration: 0.22, ease: MOTION_EASE },
               }
         }
       >

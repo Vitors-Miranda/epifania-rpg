@@ -18,6 +18,7 @@ import type { Campaign } from '../types/campaign';
 import { AudioMixer } from './AudioMixer';
 import { MasterMusicPanel } from './MasterMusicPanel';
 import { BrassRule, FadeUp, SoftScaleIn, StaggerGroup, StaggerItem } from './motion/MotionPrimitives';
+import { MasterPanelSkeleton } from './ui/LoadingSkeletons';
 import { AnimatePresence } from 'framer-motion';
 
 interface MasterPanelProps {
@@ -123,7 +124,7 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
   };
 
   const shell = (content: React.ReactNode) => (
-    <div className="epi-atmos min-h-screen w-full text-zinc-100">
+    <div className="epi-atmos epi-min-h-dvh w-full overflow-x-clip text-zinc-100">
       <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8">
         <nav
           aria-label="Trilha de navegação"
@@ -140,9 +141,8 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
 
   if (checking) {
     return shell(
-      <div className="mt-24 flex items-center justify-center gap-2.5 text-sm text-zinc-400">
-        <Loader2 className="h-5 w-5 animate-spin text-brass-400" />
-        Verificando sessão do Mestre...
+      <div className="mt-8">
+        <MasterPanelSkeleton label="Verificando sessão do Mestre..." />
       </div>
     );
   }

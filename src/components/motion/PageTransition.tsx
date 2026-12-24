@@ -10,9 +10,9 @@ interface PageTransitionProps {
   children: React.ReactNode;
   className?: string;
   /**
-   * - `page`: entrada opacity 0→1 + y 12→0 (260ms), saída y -8 (180ms), sem transform residual.
+   * - `page`: entrada opacity 0→1 + y 12→0 (260ms), saída y -8 (200ms), sem transform residual.
    * - `canvas`: apenas opacity 0→1 (280ms), sem transform/scale para preservar `position: fixed`.
-   * - `tab`: troca horizontal sutil x 10→0 (200ms).
+   * - `tab`: troca horizontal sutil x 12→0 (240ms), saída x -10 (180ms).
    */
   variant?: PageTransitionVariant;
   /** false evita animação de entrada no primeiro render (ex.: abas internas). */
@@ -49,7 +49,7 @@ export const PageTransition: React.FC<PageTransitionProps> = ({
               ? { opacity: 1 }
               : {
                   opacity: 0,
-                  transition: { duration: 0.18, ease: MOTION_EASE },
+                  transition: { duration: 0.22, ease: MOTION_EASE },
                 }
           }
         >
@@ -65,19 +65,19 @@ export const PageTransition: React.FC<PageTransitionProps> = ({
         <motion.div
           key={routeKey}
           className={className}
-          initial={reduced ? false : { opacity: 0, x: 10 }}
+          initial={reduced ? false : { opacity: 0, x: 12 }}
           animate={{
             opacity: 1,
             x: 0,
-            transition: { duration: reduced ? 0 : 0.2, ease: MOTION_EASE },
+            transition: { duration: reduced ? 0 : 0.24, ease: MOTION_EASE },
           }}
           exit={
             reduced
               ? { opacity: 1 }
               : {
                   opacity: 0,
-                  x: -8,
-                  transition: { duration: 0.15, ease: MOTION_EASE },
+                  x: -10,
+                  transition: { duration: 0.22, ease: MOTION_EASE },
                 }
           }
         >
@@ -104,7 +104,7 @@ export const PageTransition: React.FC<PageTransitionProps> = ({
             : {
                 opacity: 0,
                 y: -8,
-                transition: { duration: 0.18, ease: MOTION_EASE },
+                transition: { duration: 0.22, ease: MOTION_EASE },
               }
         }
       >

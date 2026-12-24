@@ -335,7 +335,7 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
                 >
                   {ATTRIBUTE_DEFINITIONS.map((attr) => (
                     <option key={attr.key} value={attr.key}>
-                      {attr.key} — {attr.name}
+                      {attr.key} • {attr.name}
                     </option>
                   ))}
                 </select>

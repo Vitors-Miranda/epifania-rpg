@@ -1,1 +1,27 @@
 node_modules
+node_modules/
+dist/
+server/dist/
+server/node_modules/
+
+# Segredos e ambiente real — nunca commitar
+.env
+.env.*
+!.env.example
+!.env.mesa.example
+.env.local
+server/.env
+server/.env.*
+!server/.env.example
+.dev.vars
+.wrangler/
+.wrangler
+
+# Uploads locais (dev offline)
+uploads/*
+!uploads/.gitkeep
+
+# Builds/logs
+*.log
+.DS_Store
+Thumbs.db

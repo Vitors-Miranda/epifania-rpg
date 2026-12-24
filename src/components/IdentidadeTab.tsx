@@ -18,6 +18,7 @@ import type {
   PortraitFilter,
 } from '../types/character';
 import { getFullName } from '../utils/yzeCalculations';
+import { uploadCharacterPortrait } from '../lib/api/charactersApi';
 
 interface IdentidadeTabProps {
   identity: CharacterIdentity;
@@ -58,9 +59,19 @@ export const IdentidadeTab: React.FC<IdentidadeTabProps> = ({
     });
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    // Produção híbrida: envia direto para o R2 via URL PUT assinada.
+    try {
+      const publicUrl = await uploadCharacterPortrait(file);
+      updateField('portraitUrl', publicUrl);
+      return;
+    } catch {
+      // Dev local sem R2: mantém o fallback local comprimido em DataURL.
+    }
 
     const reader = new FileReader();
     reader.onload = () => {

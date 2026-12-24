@@ -20,6 +20,8 @@ import type { CharacterSheetState } from '../types/character';
 import { isLocalDraftId } from '../utils/localCatalog';
 import { getCampaignArt } from '../utils/campaignArt';
 import { BrassRule, FadeUp, StaggerGroup, StaggerItem } from './motion/MotionPrimitives';
+import { SkeletonGroup, SkeletonImage } from './ui/Skeleton';
+import { CatalogCardSkeleton } from './ui/LoadingSkeletons';
 import {
   calculateDerivedMaximums,
   getFullName,
@@ -92,7 +94,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
   const draftsCount = agents.filter((a) => isLocalDraftId(a.id ?? '')).length;
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-5 py-7 sm:px-8 sm:py-9">
+    <div className="mx-auto w-full max-w-[1440px] overflow-x-clip px-4 py-6 sm:px-8 sm:py-9">
       {/* Cabeçalho editorial */}
       <FadeUp distance={12} duration={0.32} className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
@@ -129,7 +131,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
             type="button"
             onClick={onRetryConnection}
             title="Atualizar catálogo"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.07]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Atualizar</span>
@@ -138,7 +140,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
             type="button"
             disabled={busyAgentId !== null || Boolean(apiError && usingLocalCache)}
             onClick={onCreateAgent}
-            className={`${readOnly ? 'hidden' : 'inline-flex'} items-center gap-1.5 rounded-xl bg-[#d99b38] px-4 py-2 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400`}
+            className={`${readOnly ? 'hidden' : 'inline-flex'} min-h-[40px] items-center gap-1.5 rounded-xl bg-[#d99b38] px-4 py-2 text-xs font-semibold text-[#0b0f0d] shadow-sm transition hover:bg-[#e5a93c] disabled:cursor-not-allowed disabled:border disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400`}
           >
             <Plus className="h-4 w-4" />
             Novo Personagem
@@ -196,6 +198,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
         </div>
       )}
 
+      <FadeUp distance={14} duration={0.34}>
       <StaggerGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {/* Criar novo Agente (card pontilhado) */}
         {!readOnly && (
@@ -221,12 +224,19 @@ export const AgentHub: React.FC<AgentHubProps> = ({
         )}
 
         {isLoading && agents.length === 0 && (
-          <div className="flex min-h-[290px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-zinc-400">
-            <div className="flex items-center gap-2.5 text-sm">
-              <Loader2 className="h-5 w-5 animate-spin text-brass-400" />
-              <span>Consultando os arquivos da Agência...</span>
+          <SkeletonGroup
+            label="Consultando os arquivos da Agência..."
+            className="col-span-full"
+          >
+            <div
+              aria-hidden="true"
+              className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3"
+            >
+              {Array.from({ length: 3 }).map((_, i) => (
+                <CatalogCardSkeleton key={i} />
+              ))}
             </div>
-          </div>
+          </SkeletonGroup>
         )}
 
         {!isLoading && agents.length === 0 && (
@@ -316,10 +326,11 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                   style={{ background: art.glow }}
                 />
                 {agent.identity.portraitUrl ? (
-                  <img
+                  <SkeletonImage
                     src={agent.identity.portraitUrl}
                     alt={fullName}
-                    className={`epi-art relative h-16 w-16 shrink-0 rounded-xl border border-brass-400/40 object-cover shadow-lg ${
+                    wrapperClassName="epi-art relative h-16 w-16 shrink-0 rounded-xl border border-brass-400/40 shadow-lg"
+                    imgClassName={`h-full w-full object-cover ${
                       agent.identity.portraitFilter === 'bw'
                         ? 'grayscale contrast-125'
                         : 'sepia-[0.6] contrast-110'
@@ -411,7 +422,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                             event.stopPropagation();
                             setConfirmDeleteId(null);
                           }}
-                          className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.06]"
+                          className="min-h-[40px] rounded-lg border border-white/10 px-3 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.06]"
                         >
                           Cancelar
                         </button>
@@ -419,7 +430,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                           type="button"
                           disabled={isDeleting}
                           onClick={(event) => void handleConfirmDelete(event, agentId)}
-                          className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                          className="min-h-[40px] rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                         >
                           {isDeleting ? 'Excluindo...' : 'Confirmar'}
                         </button>
@@ -436,7 +447,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                         ) : isDraft ? (
                           <>
                             <Pencil className="h-3.5 w-3.5 shrink-0 text-brass-400" />
-                            <span className="truncate">Rascunho — clique para editar</span>
+                            <span className="truncate">Rascunho • clique para editar</span>
                           </>
                         ) : isActive ? (
                           <>
@@ -461,7 +472,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                                 event.stopPropagation();
                                 void onPublishDraft(agent);
                               }}
-                              className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.07] hover:text-brass-300 disabled:opacity-40"
+                              className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.07] hover:text-brass-300 disabled:opacity-40 sm:h-8 sm:w-8"
                             >
                               <UploadCloud className="h-4 w-4" />
                             </button>
@@ -486,7 +497,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                               event.stopPropagation();
                               setConfirmDeleteId(agentId);
                             }}
-                            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
+                            className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40 sm:h-8 sm:w-8"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -501,6 +512,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
           );
         })}
       </StaggerGroup>
+      </FadeUp>
     </div>
   );
 };

@@ -1,14 +1,18 @@
 services:
+  # Banco local apenas para desenvolvimento offline: docker compose --profile local-db up -d postgres
+  # Em produção híbrida NÃO sobe: use o PostgreSQL gerenciado via DATABASE_URL/DIRECT_URL.
   postgres:
     image: postgres:16-alpine
     container_name: epifania_postgres
     restart: unless-stopped
+    profiles: ['local-db']
     environment:
       POSTGRES_USER: epifania
       POSTGRES_PASSWORD: epifania_password
       POSTGRES_DB: epifania_db
     ports:
-      - '5432:5432'
+      # Apenas loopback do host; nunca exposto à internet externa.
+      - '127.0.0.1:5432:5432'
     volumes:
       - epifania_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,38 +21,49 @@ services:
       timeout: 5s
       retries: 5
 
-  # API opcional em container (perfil "api") com uploads persistentes.
-  # Uso: docker compose --profile api up -d  (depois de npm --prefix server run build)
-  api:
-    image: node:20-alpine
-    container_name: epifania_api
+  # Mesa ao Vivo (API Express + Prisma). Exposta publicamente SÓ pelo cloudflared.
+  backend:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: epifania_backend
     restart: unless-stopped
-    profiles: ['api']
-    working_dir: /app/server
-    command: sh -c "npm run start"
+    profiles: ['mesa']
     environment:
-      DATABASE_URL: 'postgresql://epifania:epifania_password@postgres:5432/epifania_db?schema=public'
+      NODE_ENV: production
       PORT: '3001'
-      MASTER_PASSWORD: 'troque-esta-senha-do-mestre'
-      ADMIN_SESSION_SECRET: 'troque-este-segredo-longo-e-aleatorio'
+      DATABASE_URL: ${DATABASE_URL}
+      DIRECT_URL: ${DIRECT_URL}
+      MASTER_PASSWORD: ${MASTER_PASSWORD}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-r2}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-argus-public}
+      R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-argus-private}
+      R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-https://cdn.seudominio.com}
+      # Mantido para o modo STORAGE_DRIVER=local; em R2 os uploads vão para o bucket privado.
       UPLOADS_DIR: '/app/uploads'
     ports:
-      - '3001:3001'
+      # Só loopback do host (diagnóstico). A internet entra apenas pelo Tunnel.
+      - '127.0.0.1:3001:3001'
     volumes:
-      - .:/app
+      # Volumes de upload preservados (usados apenas quando STORAGE_DRIVER=local).
       - ./uploads:/app/uploads
+
+  # Cloudflare Tunnel: liga https://mesa.seudominio.com -> backend:3001 quando o PC está ligado.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: epifania_cloudflared
+    restart: unless-stopped
+    profiles: ['mesa']
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
-      postgres:
-        condition: service_healthy
+      - backend
 
 volumes:
   epifania_pgdata:
-
-# Variáveis da API (Node/Express) — usadas quando a API roda fora ou dentro do
-# Docker. Copie para o .env da raiz / server/.env e ajuste os valores.
-x-api-env: &api-env
-  DATABASE_URL: 'postgresql://epifania:epifania_password@postgres:5432/epifania_db?schema=public'
-  PORT: '3001'
-  MASTER_PASSWORD: 'troque-esta-senha-do-mestre'
-  ADMIN_SESSION_SECRET: 'troque-este-segredo-longo-e-aleatorio'
-  UPLOADS_DIR: '/app/uploads'
