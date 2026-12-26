@@ -17,9 +17,12 @@ interface AtributosTabProps {
   usedPoints: number;
   totalPoints: number;
   skills?: Record<string, number>;
+  /** Vagas de Especialidades/Dons ocupadas (trava redução de INT/PRE). */
+  usedTalentSlots?: number;
   onChangeAttribute: (key: AttributeKey, delta: number) => void;
   onSelectKeyAttribute: (key: AttributeKey) => void;
   onResetAttributes: () => void;
+  onGoToTalents?: () => void;
 }
 
 export const AtributosTab: React.FC<AtributosTabProps> = ({
@@ -29,9 +32,11 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
   usedPoints,
   totalPoints,
   skills,
+  usedTalentSlots = 0,
   onChangeAttribute,
   onSelectKeyAttribute,
   onResetAttributes,
+  onGoToTalents,
 }) => {
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -44,8 +49,10 @@ export const AtributosTab: React.FC<AtributosTabProps> = ({
           usedPoints={usedPoints}
           totalPoints={totalPoints}
           skills={skills}
+          usedTalentSlots={usedTalentSlots}
           onChangeAttribute={onChangeAttribute}
           onResetAttributes={onResetAttributes}
+          onGoToTalents={onGoToTalents}
         />
 
 

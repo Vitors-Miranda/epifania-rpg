@@ -8,6 +8,7 @@ import {
 import type {
   AcquiredTalent,
   AttributesMap,
+  CatalogTalent,
   CharacterSheetState,
   CurrentSessionState,
   DerivedMaximums,
@@ -107,8 +108,64 @@ export function sumAttributePoints(attributes: AttributesMap): number {
   return attributes.FOR + attributes.AGI + attributes.INT + attributes.PRE;
 }
 
+/** Chaves antigas remapeadas para a lista oficial de 15 perícias. */
+const LEGACY_SKILL_REMAP: Record<string, string> = {
+  technology: 'sleight',
+  command: 'persuasion',
+};
+const OFFICIAL_SKILL_IDS = new Set(SKILL_DEFINITIONS.map((s) => s.id));
+
+/**
+ * Migra perícias antigas do localStorage: remapeia chaves legadas e ignora
+ * chaves desconhecidas, devolvendo apenas as 15 perícias oficiais.
+ */
+export function migrateSkillKeys(
+  raw: Record<string, number> | null | undefined
+): Record<string, number> {
+  const out: Record<string, number> = Object.fromEntries(
+    SKILL_DEFINITIONS.map((s) => [s.id, 0])
+  );
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw)) {
+    const level = Math.max(0, Math.floor(Number(value) || 0));
+    if (level <= 0) continue;
+    const target = OFFICIAL_SKILL_IDS.has(key)
+      ? key
+      : LEGACY_SKILL_REMAP[key];
+    if (!target) continue;
+    out[target] = Math.max(out[target] ?? 0, level);
+  }
+  return out;
+}
+
+/** Normaliza o custo de um Dom para um único valor fixo de Estresse. */
+export function normalizeTalentFixedCost<T extends AcquiredTalent | CatalogTalent>(
+  talent: T
+): T {
+  if (talent.category !== 'dom') return talent;
+  const base = Math.max(1, Math.round(Number(talent.minCost) || 1));
+  const label = talent.costLabel ?? '';
+  const suffix = (label.match(/•.*$/) ?? [''])[0];
+  const needsFixed =
+    !label ||
+    /\d+\s*a\s+\d+/i.test(label) ||
+    /personalizado/i.test(label);
+  const costLabel = needsFixed
+    ? `${base} Estresse${suffix ? ` ${suffix}` : ''}`
+    : label;
+  return {
+    ...talent,
+    minCost: base,
+    maxCost: base,
+    costLabel,
+  };
+}
+
 export function sumSkillPoints(skills: Record<string, number>): number {
-  return Object.values(skills).reduce((sum, val) => sum + (val || 0), 0);
+  return SKILL_DEFINITIONS.reduce(
+    (sum, skill) => sum + (skills[skill.id] || 0),
+    0
+  );
 }
 
 export function getAttributeMaxForKey(

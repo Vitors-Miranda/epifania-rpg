@@ -13,11 +13,6 @@ import {
   useHudSound,
   type SfxName,
 } from '../sound/SoundProvider';
-import {
-  CURSOR_TRAIL_EVENT,
-  isCursorTrailEnabled,
-  setCursorTrailEnabled,
-} from './CursorGoldTrail';
 import { AnimatePresence } from 'framer-motion';
 import { SoftScaleIn } from './motion/MotionPrimitives';
 import { createPortal } from 'react-dom';
@@ -63,20 +58,11 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
 
   const { status: tableStatus } = useTableStatus();
   const [open, setOpen] = useState(false);
-  const [cursorTrailOn, setCursorTrailOn] = useState<boolean>(() =>
-    isCursorTrailEnabled()
-  );
   const [isMaster, setIsMaster] = useState(false);
   const [musicPanelOpen, setMusicPanelOpen] = useState(false);
   const [sfxDrawerOpen, setSfxDrawerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const syncTrail = () => setCursorTrailOn(isCursorTrailEnabled());
-    window.addEventListener(CURSOR_TRAIL_EVENT, syncTrail);
-    return () => window.removeEventListener(CURSOR_TRAIL_EVENT, syncTrail);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -96,12 +82,6 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
       cancelled = true;
     };
   }, [open, tableStatus]);
-
-  useEffect(() => {
-    const syncTrail = () => setCursorTrailOn(isCursorTrailEnabled());
-    window.addEventListener(CURSOR_TRAIL_EVENT, syncTrail);
-    return () => window.removeEventListener(CURSOR_TRAIL_EVENT, syncTrail);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -209,7 +189,7 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Fechar mixer"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -351,31 +331,6 @@ export const AudioMixer: React.FC<AudioMixerProps> = ({
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           )}
-
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-              Poeira dourada no cursor
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={cursorTrailOn}
-              onClick={() => setCursorTrailEnabled(!cursorTrailOn)}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition ${
-                cursorTrailOn
-                  ? 'border-[#d99b38] bg-[#d99b38]'
-                  : 'border-white/15 bg-white/10'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                  cursorTrailOn
-                    ? 'translate-x-4 bg-[#0b0f0d]'
-                    : 'translate-x-0.5 bg-stone-300'
-                }`}
-              />
-            </button>
-          </div>
 
           {import.meta.env.DEV && (
             <div className="mt-3 border-t border-white/5 pt-2.5">

@@ -160,7 +160,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
         <CatalogCarousel
           eyebrow="Mesas de investigação"
           title="Campanhas"
-          subtitle="Mesas ativas da Agência. Clique para retomar direto no Mapa Tático."
+          subtitle="Mesas ativas da Agência. Clique para entrar e escolher seu investigador."
           cardWidthClass="w-full md:w-[340px]"
         >
           {isLoadingCampaigns && campaigns.length === 0
@@ -177,7 +177,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
               ))
             : campaigns.map((camp) => {
                 const membership = camp.myMembership ?? null;
-                const hasCharacter = Boolean(membership?.campaignCharacterId);
                 const isEntering = enteringId === camp.id;
                 const art = getCampaignArt(camp.id || camp.name);
 
@@ -224,9 +223,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                           {camp.name}
                         </h3>
                         <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-300/80">
-                          {membership?.characterName
-                            ? `Investigador: ${membership.characterName}`
-                            : `Código ${camp.code}`}
+                          Código {camp.code}
                         </p>
                       </div>
                     </div>
@@ -245,13 +242,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-brass-400" />
                               Conectando...
-                            </>
-                          ) : hasCharacter ? (
-                            <>
-                              <ArrowRight className="h-3.5 w-3.5 text-brass-400" />
-                              {membership?.characterName
-                                ? `Continuar como ${membership.characterName}`
-                                : 'Continuar como seu investigador'}
                             </>
                           ) : (
                             <>

@@ -19,6 +19,8 @@ import { EquipamentoTab } from './components/EquipamentoTab';
 import { EspecialidadesTab } from './components/EspecialidadesTab';
 import { EvidenceBoardModal } from './components/evidence/EvidenceBoardModal';
 import { FichaTab } from './components/FichaTab';
+import { MasterSkillTreeEditor } from './components/skill-tree/MasterSkillTreeEditor';
+import { SkillTreePage } from './components/skill-tree/SkillTreePage';
 import { IdentidadeTab } from './components/IdentidadeTab';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { AppShell, type HomeSection } from './components/AppShell';
@@ -30,6 +32,7 @@ import {
   EvidenceBoardSkeleton,
   MasterPanelSkeleton,
   SheetSkeleton,
+  SkillTreeSkeleton,
   TacticalMapSkeleton,
 } from './components/ui/LoadingSkeletons';
 import { SheetDock } from './components/SheetDock';
@@ -46,11 +49,12 @@ import { EQUIPMENT_CATALOG } from './data/equipmentCatalog';
 import { SPECIALTIES_CATALOG } from './data/specialtiesCatalog';
 import {
   acceptPendingGrant,
+  addCampaignInventoryItem,
   adminLogin,
   adminLogout,
+  claimCampaignCharacter,
   createCampaign,
   createCampaignCharacter,
-  createCatalogItem,
   createCharacter,
   deleteCampaign,
   deleteCampaignCharacter,
@@ -60,9 +64,12 @@ import {
   fetchCampaign,
   fetchCampaignCharacter,
   fetchCampaignCharacters,
+  fetchCampaignPresence,
   fetchActiveScene,
   fetchCampaigns,
   fetchCatalog,
+  fetchCatalogEquipment,
+  fetchCatalogGifts,
   fetchCharacters,
   fetchMyCampaignNote,
   fetchPendingGrants,
@@ -72,12 +79,14 @@ import {
   releaseCampaignSession,
   renameCampaign,
   saveMyCampaignNote,
-  selectCampaignCharacter,
   sendPendingGrants,
   setActiveCampaignContext,
   subscribeToCampaignEvents,
+  syncCharacterVitalsToTable,
   updateCampaignCharacter,
   updateCharacter,
+  type CampaignInventoryItemInput,
+  type CampaignPresenceEntry,
 } from './services/api';
 import {
   cacheAgents,
@@ -152,6 +161,11 @@ const TAB_HEADER_COPY: Record<
     subtitle:
       'Talentos adquiridos, catálogo oficial de Epifania e invocação paranormal.',
   },
+  habilidades: {
+    eyebrow: `Caminhos Narrativos • ${campaignConfig.ERA}`,
+    title: 'Arvore de Habilidades',
+    subtitle: 'Escolhas narrativas de Especialidades e Dons do investigador.',
+  },
   equipamento: {
     eyebrow: `Suprimentos & Carga • ${campaignConfig.ERA}`,
     title: 'Equipamento',
@@ -185,15 +199,22 @@ export function App() {
   const playerMapMatch = /^\/campanha\/([^/]+)\/mapa\/?$/.exec(pathname);
   const playerEvidenceMatch =
     /^\/campanha\/([^/]+)\/evidencias\/?$/.exec(pathname);
+  const skillsRouteMatch =
+    /^\/personagens\/([^/]+)\/habilidades\/?$/.exec(pathname);
+  const skillsCharacterId = skillsRouteMatch?.[1] ?? undefined;
+  const isSkillsRoute =
+    /^\/habilidades\/?$/.test(pathname) || Boolean(skillsRouteMatch);
   const masterCampaignMatch =
-    /^\/mestre\/campanha\/([^/]+)\/(mapa|fichas|evidencias)\/?$/.exec(pathname);
+    /^\/mestre\/campanha\/([^/]+)\/(mapa|fichas|evidencias|habilidades)\/?$/.exec(pathname);
   const masterCampaignId = masterCampaignMatch?.[1] ?? null;
   const masterSection: MasterSection =
     masterCampaignMatch?.[2] === 'mapa'
       ? 'map'
       : masterCampaignMatch?.[2] === 'evidencias'
         ? 'evidence'
-        : 'characters';
+        : masterCampaignMatch?.[2] === 'habilidades'
+          ? 'skills'
+          : 'characters';
   const isPersonagemRoute = /^\/personage(m|ns)\/?$/.test(pathname);
   const isMasterRoot = /^\/mestre\/?$/.test(pathname);
   const isMasterArea = pathname === '/mestre' || pathname.startsWith('/mestre/');
@@ -201,6 +222,8 @@ export function App() {
   const [subview, setSubview] = useState<Subview>(null);
   const [onboardingOrigin, setOnboardingOrigin] =
     useState<OnboardingOrigin>('master-character');
+  const [onboardingInitialSheet, setOnboardingInitialSheet] =
+    useState<CharacterSheetState | null>(null);
 
   const [isMaster, setIsMaster] = useState(false);
   const [adminChecking, setAdminChecking] = useState(true);
@@ -226,6 +249,11 @@ export function App() {
     getActiveAgentId()
   );
   const [campaignChars, setCampaignChars] = useState<CharacterSheetState[]>([]);
+  const [campaignPresence, setCampaignPresence] = useState<CampaignPresenceEntry[]>([]);
+  /** Seleção manual feita nesta entrada (não persiste em reload nem localStorage). */
+  const enteredCampaignRef = useRef<{ campaignId: string; charId: string } | null>(
+    null
+  );
   const [isLoadingCampaignChars, setIsLoadingCampaignChars] = useState(false);
   const [pickerBusyKey, setPickerBusyKey] = useState<string | null>(null);
   const [pendingGrants, setPendingGrants] = useState<PendingGrant[]>([]);
@@ -425,83 +453,176 @@ export function App() {
     [playClueReveal]
   );
 
-  const loadInitialData = useCallback(async () => {
-    setIsLoadingCampaigns(true);
-    setApiError(null);
-    try {
-      // Fichas vêm do serviço 24/7 (ou do proxy local) — independente da mesa.
-      const charsRes = await fetchCharacters();
-      setCharacters(charsRes);
-      cacheAgents(charsRes);
-      setLocalDrafts(loadLocalDrafts());
-    } catch {
-      const cached = readCachedAgents<CharacterSheetState>();
-      if (cached.length > 0) {
-        setCharacters((prev) => (prev.length > 0 ? prev : cached));
-        setUsingLocalAgentCache(true);
-      }
-      setLocalDrafts(loadLocalDrafts());
+  // Deduplicação dos carregamentos 24/7: 1 GET por recurso por carregamento.
+  const tableStatusRef = useRef(tableStatus);
+  tableStatusRef.current = tableStatus;
+  const catalogPromiseRef = useRef<Promise<void> | null>(null);
+  const catalogDoneRef = useRef(false);
+  const initialPromiseRef = useRef<Promise<void> | null>(null);
+  const initialDoneRef = useRef(false);
+  const tableSyncedForRef = useRef<string | null>(null);
+  const charsKeyRef = useRef<string | null>(null);
+  const charsPromiseRef = useRef<{
+    key: string;
+    promise: Promise<CharacterSheetState[]>;
+  } | null>(null);
+  const hubPromiseRef = useRef<{ key: string; promise: Promise<void> } | null>(
+    null
+  );
+  const fetchCharactersCached = useCallback((campaignId?: string) => {
+    const key = campaignId ?? '__catalog__';
+    if (charsPromiseRef.current?.key === key) {
+      return charsPromiseRef.current.promise;
     }
+    const promise = fetchCharacters(campaignId);
+    charsPromiseRef.current = { key, promise };
+    promise
+      .finally(() => {
+        if (charsPromiseRef.current?.promise === promise) {
+          charsPromiseRef.current = null;
+        }
+      })
+      .catch(() => undefined);
+    return promise;
+  }, []);
 
-    // Dados da mesa ao vivo só são pedidos quando o backend está online.
-    if (tableStatus === 'online') {
-      try {
-        const [me, campsRes, catRes] = await Promise.all([
-          fetchAdminMe(),
-          fetchCampaigns(),
-          fetchCatalog(),
-        ]);
-        setIsMaster(me);
-        setCampaigns(campsRes);
-        if (catRes.items.length > 0) setCatalogItems(catRes.items);
-        if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
-      } catch (err) {
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : 'Serviço de arquivos indisponível no momento.'
-        );
+  // Catálogo 24/7 (Worker/Supabase) com fallback para a Mesa e depois estático.
+  const loadCatalog = useCallback(async (force = false) => {
+    if (catalogDoneRef.current && !force) return;
+    if (catalogPromiseRef.current) return catalogPromiseRef.current;
+    const run = (async () => {
+      const [eqRes, giftRes] = await Promise.allSettled([
+        fetchCatalogEquipment(),
+        fetchCatalogGifts(),
+      ]);
+      let items = eqRes.status === 'fulfilled' ? eqRes.value : [];
+      let abilities = giftRes.status === 'fulfilled' ? giftRes.value : [];
+      if (
+        (items.length === 0 || abilities.length === 0) &&
+        tableStatusRef.current === 'online'
+      ) {
+        try {
+          const cat = await fetchCatalog();
+          if (items.length === 0) items = cat.items;
+          if (abilities.length === 0) abilities = cat.abilities;
+        } catch {
+          // catálogo estático embutido permanece
+        }
       }
-    } else {
-      setIsMaster(false);
-      setCampaigns([]);
-    }
-    setAdminChecking(false);
-    setIsLoadingCampaigns(false);
-  }, [tableStatus]);
-
-  const loadHubData = useCallback(async (campaignId?: string) => {
-    setIsLoadingHub(true);
+      if (items.length > 0) setCatalogItems(items);
+      if (abilities.length > 0) setCatalogAbilities(abilities);
+      if (items.length > 0 && abilities.length > 0) catalogDoneRef.current = true;
+    })();
+    catalogPromiseRef.current = run;
     try {
-      const charsRes = await fetchCharacters(campaignId);
-      setCharacters(charsRes);
-      cacheAgents(charsRes);
-      setUsingLocalAgentCache(false);
-      setLocalDrafts(loadLocalDrafts());
-    } catch {
-      // Fallback de reconexão rápida: usa o cache local de Agentes se existir
-      const cached = readCachedAgents<CharacterSheetState>();
-      setCharacters((prev) => {
-        if (prev.length > 0 || cached.length === 0) return prev;
-        setUsingLocalAgentCache(true);
-        return cached;
-      });
+      await run;
+    } finally {
+      if (catalogPromiseRef.current === run) catalogPromiseRef.current = null;
     }
-    if (tableStatus === 'online') {
+  }, []);
+
+  const loadInitialData = useCallback(async (force = false) => {
+    const tableKey = tableStatusRef.current;
+    const needsInitial = !initialDoneRef.current;
+    const needsTable = force || tableSyncedForRef.current !== tableKey;
+    if (!needsInitial && !needsTable) return;
+    if (initialPromiseRef.current) return initialPromiseRef.current;
+    const run = (async () => {
+      setApiError(null);
+      if (needsInitial) {
+        setIsLoadingCampaigns(true);
+        void loadCatalog(force);
+        try {
+          // Fichas vêm do serviço 24/7 (ou do proxy local) — independente da mesa.
+          const charsRes = await fetchCharactersCached();
+          setCharacters(charsRes);
+          cacheAgents(charsRes);
+          setUsingLocalAgentCache(false);
+          setLocalDrafts(loadLocalDrafts());
+          charsKeyRef.current = '__catalog__';
+          initialDoneRef.current = true;
+        } catch {
+          const cached = readCachedAgents<CharacterSheetState>();
+          if (cached.length > 0) {
+            setCharacters((prev) => (prev.length > 0 ? prev : cached));
+            setUsingLocalAgentCache(true);
+          }
+          setLocalDrafts(loadLocalDrafts());
+        }
+      }
+
+      // Dados da mesa ao vivo só são pedidos quando o backend está online.
+      const currentTable = tableStatusRef.current;
+      if (currentTable === 'online') {
+        try {
+          const [me, campsRes] = await Promise.all([
+            fetchAdminMe(),
+            fetchCampaigns(),
+          ]);
+          setIsMaster(me);
+          setCampaigns(campsRes);
+          tableSyncedForRef.current = currentTable;
+        } catch (err) {
+          setApiError(
+            err instanceof Error
+              ? err.message
+              : 'Serviço de arquivos indisponível no momento.'
+          );
+        }
+      } else {
+        setIsMaster(false);
+        setCampaigns([]);
+        tableSyncedForRef.current = currentTable;
+      }
+      setAdminChecking(false);
+      setIsLoadingCampaigns(false);
+    })();
+    initialPromiseRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (initialPromiseRef.current === run) initialPromiseRef.current = null;
+    }
+  }, [loadCatalog, fetchCharactersCached]);
+
+  const loadHubData = useCallback(async (campaignId?: string, force = false) => {
+    const key = campaignId ?? '__catalog__';
+    if (!force && charsKeyRef.current === key) return;
+    if (!force && hubPromiseRef.current?.key === key) {
+      return hubPromiseRef.current.promise;
+    }
+    const run = (async () => {
+      setIsLoadingHub(true);
+      void loadCatalog();
       try {
-        const catRes = await fetchCatalog();
-        if (catRes.items.length > 0) setCatalogItems(catRes.items);
-        if (catRes.abilities.length > 0) setCatalogAbilities(catRes.abilities);
+        const charsRes = await fetchCharactersCached(campaignId);
+        setCharacters(charsRes);
+        cacheAgents(charsRes);
+        setUsingLocalAgentCache(false);
+        setLocalDrafts(loadLocalDrafts());
+        charsKeyRef.current = key;
       } catch {
-        // catálogo local embutido permanece disponível
+        // Fallback de reconexão rápida: usa o cache local de Agentes se existir
+        const cached = readCachedAgents<CharacterSheetState>();
+        setCharacters((prev) => {
+          if (prev.length > 0 || cached.length === 0) return prev;
+          setUsingLocalAgentCache(true);
+          return cached;
+        });
       }
+      setIsLoadingHub(false);
+    })();
+    hubPromiseRef.current = { key, promise: run };
+    try {
+      await run;
+    } finally {
+      if (hubPromiseRef.current?.promise === run) hubPromiseRef.current = null;
     }
-    setIsLoadingHub(false);
-  }, [tableStatus]);
+  }, [loadCatalog, fetchCharactersCached]);
 
   useEffect(() => {
     void loadInitialData();
-  }, [loadInitialData]);
+  }, [loadInitialData, tableStatus]);
 
   // =========================================================================
   // ROTAS POR URL: /, /personagem, /campanha/:id/personagens, /campanha/:id/mapa,
@@ -512,6 +633,12 @@ export function App() {
     let cancelled = false;
 
     const run = async () => {
+      // Arvore de Habilidades: depende apenas do Worker 24/7 (ou espelho local).
+      if (isSkillsRoute) {
+        setPageLoading(false);
+        return;
+      }
+
       // Rotas da mesa ao vivo: enquanto offline, a tela de pausa assume.
       if (
         tableStatus !== 'online' &&
@@ -533,7 +660,11 @@ export function App() {
           setActiveCampaign(camp);
           setLastCampaignId(id);
           void loadHubData();
-          void loadCampaignCharacters(id);
+          void fetchCampaignPresence(id)
+            .then((list) => {
+              if (!cancelled) setCampaignPresence(list);
+            })
+            .catch(() => undefined);
         } catch (err) {
           if (!cancelled) {
             setApiError(
@@ -547,6 +678,7 @@ export function App() {
       }
 
       // --- Mapa Tático / Quadro de Evidências do jogador ---
+      // Exige seleção manual feita nesta entrada; reload/URL direta volta à lista.
       if (playerMapMatch || playerEvidenceMatch) {
         const id = (playerMapMatch?.[1] ?? playerEvidenceMatch?.[1]) as string;
         setPageLoading(true);
@@ -560,18 +692,22 @@ export function App() {
             camp.members.find((m) => m.sessionId === mySessionId) ??
             null;
           const charId = mine?.campaignCharacterId ?? null;
-          if (!charId) {
+          const entry = enteredCampaignRef.current;
+          if (
+            !charId ||
+            !entry ||
+            entry.campaignId !== id ||
+            entry.charId !== charId
+          ) {
+            enteredCampaignRef.current = null;
+            void releaseCampaignSession(id);
             navigate(`/campanha/${id}/personagens`, { replace: true });
             return;
           }
-          // Revalida o vínculo silencioso (também renova a trava de sessão)
-          const joined = await selectCampaignCharacter(
-            id,
-            charId,
-            displayName.trim() || undefined
-          );
+          // Renova a presença online (TTL curto). Se outra sessão assumiu, 409.
+          await heartbeatCampaignSession(id);
           if (cancelled) return;
-          setActiveCampaign(joined);
+          setActiveCampaign(camp);
           setLastCampaignId(id);
           const [activeScene, note, agent] = await Promise.all([
             fetchActiveScene(id).catch(() => null),
@@ -603,8 +739,17 @@ export function App() {
           const message =
             err instanceof Error ? err.message : 'Falha ao entrar na mesa.';
           showToast(message, 'info');
-          if (err instanceof Error && /em uso|limite|NPCs|vaga/i.test(message)) {
+          if (
+            err instanceof Error &&
+            /em uso|outra sessão|assumido|limite|NPCs|vaga|não está mais ativa/i.test(
+              message
+            )
+          ) {
+            enteredCampaignRef.current = null;
             navigate(`/campanha/${id}/personagens`, { replace: true });
+            void fetchCampaignPresence(id)
+              .then(setCampaignPresence)
+              .catch(() => undefined);
           }
         } finally {
           if (!cancelled) setPageLoading(false);
@@ -622,7 +767,7 @@ export function App() {
         setPageLoading(true);
         setActiveCampaignContext(id);
         try {
-          const [camp] = await Promise.all([fetchCampaign(id), fetchCatalog()]);
+          const [camp] = await Promise.all([fetchCampaign(id), loadCatalog()]);
           if (cancelled) return;
           setActiveCampaign(camp);
           setLastCampaignId(id);
@@ -659,6 +804,45 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, subview, isMaster, tableStatus]);
+
+  // Presença online na tela "Escolha seu Investigador": atualiza a cada 8s.
+  useEffect(() => {
+    if (!isPickerRoute || !pickerMatch?.[1]) return;
+    const campaignId = pickerMatch[1];
+    let cancelled = false;
+    const refresh = () => {
+      void fetchCampaignPresence(campaignId)
+        .then((list) => {
+          if (!cancelled) setCampaignPresence(list);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [isPickerRoute, pathname]);
+
+  // Ao sair das rotas da campanha, libera imediatamente a presença online.
+  useEffect(() => {
+    if (isPlayerCampaignView) return;
+    const entry = enteredCampaignRef.current;
+    if (entry) {
+      enteredCampaignRef.current = null;
+      void releaseCampaignSession(entry.campaignId);
+    }
+  }, [isPlayerCampaignView, pathname]);
 
   // Sincronização em tempo real via SSE enquanto houver campanha ativa
   useEffect(() => {
@@ -715,6 +899,17 @@ export function App() {
           void applyPlayerScene(campaignId, { preserveCamera: true });
         }
       },
+      onTokensVitalsUpdated: (payload) => {
+        // Mestre: atualiza os tokens vinculados na hora (sem recarregar o mapa).
+        masterScenes.updateTokenVitals(payload);
+        // Jogador: refetch leve da cena ativa preservando a camera.
+        const playerCampaignPath = new RegExp(
+          `^/campanha/${campaignId}/`
+        ).test(window.location.pathname);
+        if (playerCampaignPath) {
+          void applyPlayerScene(campaignId, { preserveCamera: true });
+        }
+      },
       onCharacterUpdated: ({ characterId, character }) => {
         setCharacters((prev) =>
           prev.map((c) => (c.id === characterId ? character : c))
@@ -749,6 +944,7 @@ export function App() {
     loadCampaignCharacters,
     loadGrants,
     applyPlayerScene,
+    masterScenes.updateTokenVitals,
   ]);
 
   // Carrega as pendências ao entrar numa campanha (e limpa ao sair)
@@ -804,6 +1000,9 @@ export function App() {
           setCampaignChars((prev) =>
             prev.map((c) => (c.id === updated.id ? updated : c))
           );
+          if (updated.skillTreeWarnings?.length) {
+            showToast(updated.skillTreeWarnings[0], 'info');
+          }
           return;
         }
 
@@ -812,6 +1011,15 @@ export function App() {
         setCharacters((prev) =>
           prev.map((c) => (c.id === updated.id ? updated : c))
         );
+        if (updated.skillTreeWarnings?.length) {
+          showToast(updated.skillTreeWarnings[0], 'info');
+        }
+        // Ficha salva pelo Worker 24/7: avisa a Mesa apenas com o tunel online.
+        if (activeCampaign?.id && tableStatus === 'online' && updated.id) {
+          void syncCharacterVitalsToTable(activeCampaign.id, updated.id).catch(
+            () => undefined
+          );
+        }
       } catch (err) {
         showToast(
           err instanceof Error
@@ -823,7 +1031,15 @@ export function App() {
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [sheet, subview, isPlayerCampaignView, showToast, sheetContext, activeCampaign?.id]);
+  }, [
+    sheet,
+    subview,
+    isPlayerCampaignView,
+    showToast,
+    sheetContext,
+    activeCampaign?.id,
+    tableStatus,
+  ]);
 
   // Auto-save debounced do Mapa Tático legado removido: o Mestre salva por cena
   // no hook useMasterScenes (PATCH /api/scenes/:sceneId + sincronização de tokens).
@@ -837,7 +1053,7 @@ export function App() {
     const campaignId = activeCampaign.id;
     let cancelled = false;
     let inFlight = false;
-    const check = async () => {
+    const check = async (force = false) => {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
@@ -846,7 +1062,7 @@ export function App() {
         const prev = playerSceneRef.current;
         if (scene.id !== prev.sceneId) {
           await applyPlayerScene(campaignId, { fade: true });
-        } else if (scene.updatedAt !== prev.updatedAt) {
+        } else if (force || scene.updatedAt !== prev.updatedAt) {
           await applyPlayerScene(campaignId, { preserveCamera: true });
         }
       } catch {
@@ -855,10 +1071,22 @@ export function App() {
         inFlight = false;
       }
     };
-    const timer = window.setInterval(() => void check(), 8000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void check(false);
+    }, 8000);
+    // Re-hidratacao ao voltar para a aba, focar ou reconectar.
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void check(true);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
     };
   }, [
     isPlayerMapRoute,
@@ -918,43 +1146,54 @@ export function App() {
           err instanceof Error ? err.message : 'Sessão encerrada.';
         if (
           message.includes('outro dispositivo') ||
+          message.includes('outra sessão') ||
+          message.includes('assumido') ||
           message.includes('não está mais ativa')
         ) {
           stopped = true;
+          enteredCampaignRef.current = null;
           setActiveAgentId(null);
           setActiveCampaignContext(null);
           setActiveCampaign(null);
           setLastCampaignId(null);
           setSubview(null);
           showToast(message, 'info');
-          navigate('/', { replace: true });
-          void loadInitialData();
+          navigate(`/campanha/${campaignId}/personagens`, { replace: true });
+          void fetchCampaignPresence(campaignId)
+            .then(setCampaignPresence)
+            .catch(() => undefined);
         }
       }
     };
 
     void beat();
     const timer = window.setInterval(() => {
-      if (!stopped) void beat();
-    }, 20_000);
+      if (!stopped && !document.hidden) void beat();
+    }, 15_000);
 
-    const onPageHide = () => {
-      window.setTimeout(() => void releaseCampaignSession(campaignId), 0);
+    const releaseNow = () => {
+      enteredCampaignRef.current = null;
+      void releaseCampaignSession(campaignId);
     };
-    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pagehide', releaseNow);
+    window.addEventListener('beforeunload', releaseNow);
 
     return () => {
+      // Não libera a trava aqui: navegar entre mapa/evidências não pode soltar
+      // a presença nem apagar a seleção manual desta entrada. A liberação
+      // ocorre ao sair da campanha, no pagehide/beforeunload ou em conflito 409.
       stopped = true;
       window.clearInterval(timer);
-      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pagehide', releaseNow);
+      window.removeEventListener('beforeunload', releaseNow);
     };
   }, [
     activeCampaign?.id,
-    currentMember,
+    currentMember?.role,
+    currentMember?.campaignCharacterId,
     isPlayerCampaignView,
     showToast,
     navigate,
-    loadInitialData,
   ]);
 
   const derived = useMemo(
@@ -978,25 +1217,15 @@ export function App() {
     navigate(section === 'personagem' ? '/personagem' : '/');
   };
 
-  /** Início: 1 clique retoma o Mapa Tático se já houver investigador vinculado. */
+  /** Início: sempre entra pela tela "Escolha seu Investigador" (sem auto-seleção). */
   const handleEnterCampaignFromHome = async (camp: Campaign) => {
-    const mySessionId = getSessionId();
-    const mine =
-      camp.myMembership ??
-      (camp.currentMember?.sessionId === mySessionId
-        ? {
-            campaignCharacterId: camp.currentMember.campaignCharacterId ?? null,
-          }
-        : null);
+    enteredCampaignRef.current = null;
+    setAgentActionError(null);
     setActiveCampaignContext(camp.id);
-    if (mine?.campaignCharacterId) {
-      navigate(`/campanha/${camp.id}/mapa`);
-    } else {
-      navigate(`/campanha/${camp.id}/personagens`);
-    }
+    navigate(`/campanha/${camp.id}/personagens`);
   };
 
-  /** Chama o vínculo transacional no servidor e redireciona ao Mapa Tático. */
+  /** Claim online por ficha do catálogo e entrada no Mapa Tático. */
   const bindAndEnterMap = async (
     camp: Campaign,
     instance: CharacterSheetState,
@@ -1006,11 +1235,22 @@ export function App() {
     setAgentActionError(null);
     if (busyKey) setPickerBusyKey(busyKey);
     try {
-      const joined = await selectCampaignCharacter(
+      const joined = await claimCampaignCharacter(
         camp.id,
         instance.id,
         displayName.trim() || undefined
       );
+      const mySessionId = getSessionId();
+      const mine =
+        joined.currentMember ??
+        joined.members.find((m) => m.sessionId === mySessionId) ??
+        null;
+      const refId =
+        joined.campaignCharacterId ?? mine?.campaignCharacterId ?? null;
+      if (!refId) {
+        throw new Error('Não foi possível vincular o investigador à campanha.');
+      }
+      enteredCampaignRef.current = { campaignId: joined.id, charId: refId };
       setActiveCampaignContext(joined.id);
       setActiveCampaign(joined);
       setSubview(null);
@@ -1025,6 +1265,11 @@ export function App() {
           ? err.message
           : 'Não foi possível vincular o investigador.'
       );
+      // 409 ou conflito: atualiza presença e lista para refletir quem está online.
+      void fetchCampaignPresence(camp.id)
+        .then(setCampaignPresence)
+        .catch(() => undefined);
+      void loadHubData(undefined, true);
     } finally {
       setPickerBusyKey(null);
     }
@@ -1038,38 +1283,30 @@ export function App() {
     await bindAndEnterMap(camp, instance, `pick:${instance.id}`);
   };
 
-  const handleImportCatalogToCampaign = async (
-    catalogChar: CharacterSheetState
-  ) => {
-    const camp = pendingCampaign ?? activeCampaign;
-    if (!camp || !catalogChar.id) return;
-    setAgentActionError(null);
-    setPickerBusyKey(`import:${catalogChar.id}`);
-    try {
-      const created = isLocalDraftId(catalogChar.id)
-        ? await createCampaignCharacter(camp.id, { snapshot: catalogChar })
-        : await createCampaignCharacter(camp.id, {
-            sourceCharacterId: catalogChar.id,
-          });
-      setCampaignChars((prev) => [...prev, created]);
-      await bindAndEnterMap(camp, created, null);
-    } catch (err) {
-      setAgentActionError(
-        err instanceof Error
-          ? err.message
-          : 'Falha ao importar personagem do catálogo.'
-      );
-      setPickerBusyKey(null);
-    }
-  };
-
+  /** Libera a presença online e volta à lista de investigadores. */
   const handleChangeAgent = () => {
     if (!activeCampaign) return;
+    const campaignId = activeCampaign.id;
+    enteredCampaignRef.current = null;
+    void releaseCampaignSession(campaignId)
+      .then(() => fetchCampaignPresence(campaignId))
+      .then(setCampaignPresence)
+      .catch(() => undefined);
     setSubview(null);
-    navigate(`/campanha/${activeCampaign.id}/personagens`);
+    navigate(`/campanha/${campaignId}/personagens`);
+  };
+
+  const handleLeavePlayerCampaign = () => {
+    const campaignId = activeCampaign?.id;
+    enteredCampaignRef.current = null;
+    if (campaignId) void releaseCampaignSession(campaignId);
+    navigate('/');
   };
 
   const handlePickerBack = () => {
+    const campaignId = activeCampaign?.id;
+    if (campaignId) void releaseCampaignSession(campaignId);
+    enteredCampaignRef.current = null;
     setAgentActionError(null);
     setPendingGrants([]);
     navigate('/');
@@ -1081,7 +1318,7 @@ export function App() {
   const handleAdminLogin = async (password: string) => {
     await adminLogin(password);
     setIsMaster(true);
-    await loadInitialData();
+    await loadInitialData(true);
     showToast('Bem-vindo, Mestre.', 'success');
   };
 
@@ -1097,18 +1334,18 @@ export function App() {
     setActiveCampaignContext(null);
     setSubview(null);
     navigate('/mestre');
-    void loadInitialData();
+    void loadInitialData(true);
   };
 
   const handleMasterCreateCampaign = async (name: string) => {
     await createCampaign({ name, displayName: 'Mestre', joinAs: 'MASTER' });
-    await loadInitialData();
+    await loadInitialData(true);
     showToast(`Campanha "${name}" criada (ACTIVE).`, 'success');
   };
 
   const handleMasterRenameCampaign = async (id: string, name: string) => {
     await renameCampaign(id, name);
-    await loadInitialData();
+    await loadInitialData(true);
     showToast('Campanha renomeada.', 'success');
   };
 
@@ -1141,7 +1378,7 @@ export function App() {
     if (sheetContext === 'catalog') {
       setSubview(null);
       navigate('/personagem');
-      void loadHubData();
+      void loadHubData(undefined, true);
       return;
     }
     if (currentRole === 'PLAYER' && activeCampaign) {
@@ -1154,7 +1391,7 @@ export function App() {
       return;
     }
     setSubview(null);
-    void loadHubData(activeCampaign?.id);
+    void loadHubData(activeCampaign?.id, true);
   };
 
   const handleDeleteCharacter = async (id: string) => {
@@ -1201,12 +1438,19 @@ export function App() {
           draftSheet.identity.archetype.trim() || 'Investigador de Campo',
       },
     };
-    const saved = saveLocalDraft(prepared);
+    // Rascunhos ficam exclusivamente no localStorage deste navegador.
+    const localPrepared: CharacterSheetState = {
+      ...prepared,
+      id: prepared.id && isLocalDraftId(prepared.id) ? prepared.id : undefined,
+      status: 'draft',
+    };
+    const saved = saveLocalDraft(localPrepared);
     setLocalDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
     showToast(
       `Rascunho "${getFullName(saved.identity.firstName, saved.identity.lastName)}" guardado no catálogo local.`,
       'success'
     );
+    return saved;
   };
 
   const handleCompleteOnboarding = async (newSheet: CharacterSheetState) => {
@@ -1214,8 +1458,16 @@ export function App() {
       newSheet.identity.firstName,
       newSheet.identity.lastName
     );
+    const localDraftId =
+      newSheet.id && isLocalDraftId(newSheet.id) ? newSheet.id : null;
+    const clearLocalDraft = () => {
+      if (!localDraftId) return;
+      deleteLocalDraft(localDraftId);
+      setLocalDrafts((prev) => prev.filter((d) => d.id !== localDraftId));
+    };
 
-    // + Novo Investigador dentro da campanha (jogador): cria a instância e entra na mesa
+    // + Novo Investigador dentro da campanha (jogador): cria direto no catálogo
+    // e volta para a lista. A entrada exige seleção manual do investigador.
     if (onboardingOrigin === 'campaign-picker') {
       const camp = pendingCampaign ?? activeCampaign;
       if (!camp) {
@@ -1225,16 +1477,29 @@ export function App() {
       }
       setPickerBusyKey('__create__');
       try {
-        const created = await createCampaignCharacter(camp.id, {
-          snapshot: newSheet,
+        const created = await createCharacter({
+          ...newSheet,
+          status: 'complete',
+          isNpc: false,
         });
-        setCampaignChars((prev) => [...prev, created]);
-        await bindAndEnterMap(camp, created, null);
+        setCharacters((prev) => [
+          created,
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
+        clearLocalDraft();
+        setOnboardingInitialSheet(null);
+        setAgentActionError(null);
+        setPickerBusyKey(null);
+        setSubview(null);
+        showToast(
+          `Investigador ${createdFullName} criado e disponível na lista para seleção.`,
+          'success'
+        );
       } catch (err) {
         setAgentActionError(
           err instanceof Error
             ? err.message
-            : 'Falha ao criar investigador na campanha.'
+            : 'Falha ao criar investigador no catálogo.'
         );
         setPickerBusyKey(null);
         setSubview(null);
@@ -1242,15 +1507,35 @@ export function App() {
       return;
     }
 
-    // + Criar Investigador / NPC no painel do Mestre (instância da campanha)
+    // + Criar Investigador / NPC no painel do Mestre
     if (activeCampaign && currentRole === 'MASTER') {
       const asNpc = onboardingOrigin === 'master-npc' || newSheet.isNpc === true;
       try {
-        const created = await createCampaignCharacter(activeCampaign.id, {
-          snapshot: { ...newSheet, isNpc: asNpc },
-          isNpc: asNpc,
-        });
+        let created: CharacterSheetState;
+        if (asNpc) {
+          // NPCs/criaturas continuam como snapshot próprio da campanha.
+          created = await createCampaignCharacter(activeCampaign.id, {
+            snapshot: { ...newSheet, isNpc: true },
+            isNpc: true,
+          });
+        } else {
+          // Investigador jogável: ficha real no catálogo + vínculo por referência.
+          const catalogChar = await createCharacter({
+            ...newSheet,
+            status: 'complete',
+            isNpc: false,
+          });
+          setCharacters((prev) => [
+            catalogChar,
+            ...prev.filter((c) => c.id !== catalogChar.id),
+          ]);
+          created = await createCampaignCharacter(activeCampaign.id, {
+            sourceCharacterId: catalogChar.id,
+          });
+        }
         setCampaignChars((prev) => [...prev, created]);
+        clearLocalDraft();
+        setOnboardingInitialSheet(null);
         setSheetContext('campaign');
         skipNextAutoSaveRef.current = true;
         lastSavedJsonRef.current = JSON.stringify(created);
@@ -1280,11 +1565,17 @@ export function App() {
     if (onboardingOrigin === 'catalog') {
       const safeSheet: CharacterSheetState = {
         ...newSheet,
+        status: 'complete',
         isNpc: isMaster ? Boolean(newSheet.isNpc) : false,
       };
       try {
         const created = await createCharacter(safeSheet);
-        setCharacters((prev) => [created, ...prev]);
+        setCharacters((prev) => [
+          created,
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
+        clearLocalDraft();
+        setOnboardingInitialSheet(null);
         setSheetContext('catalog');
         skipNextAutoSaveRef.current = true;
         lastSavedJsonRef.current = JSON.stringify(created);
@@ -1347,11 +1638,12 @@ export function App() {
       }
 
       const nextMaxTalents = getMaxTalentsLimit(nextAttributes);
-      if (prev.talents.length > nextMaxTalents) {
-        showToast(
-          `Remova Especialidades/Dons antes de reduzir INT/PRE (teto atual: ${nextMaxTalents}).`,
-          'info'
-        );
+      const usedTalentSlots = prev.talents.reduce(
+        (sum, t) => sum + Math.max(1, t.slotCost ?? 1),
+        0
+      );
+      if (usedTalentSlots > nextMaxTalents) {
+        // O feedback evidente (banner + shake + som) fica no card de atributos.
         return prev;
       }
 
@@ -1506,18 +1798,6 @@ export function App() {
     }
   };
 
-  const handleDomHazardSanityLoss = () => {
-    setSheet((prev) => ({
-      ...prev,
-      current: {
-        ...prev.current,
-        sanity: Math.max(0, prev.current.sanity - 1),
-      },
-      lastSavedAt: new Date().toISOString(),
-    }));
-    showToast('Azar na Rolagem de Dom (1): perda direta de −1 Sanidade!', 'info');
-  };
-
   const handleUsePride = () => {
     setSheet((prev) => ({
       ...prev,
@@ -1552,83 +1832,6 @@ export function App() {
       talents: prev.talents.filter((t) => t.instanceId !== instanceId),
       lastSavedAt: new Date().toISOString(),
     }));
-  };
-
-  const handleUpdateTalentPotency = (instanceId: string, potency: number) => {
-    setSheet((prev) => ({
-      ...prev,
-      talents: prev.talents.map((t) =>
-        t.instanceId === instanceId ? { ...t, selectedPotency: potency } : t
-      ),
-      lastSavedAt: new Date().toISOString(),
-    }));
-  };
-
-  const applyDomStressAndOverload = (stressCost: number): number => {
-    const rawStress = sheet.current.stress + stressCost;
-    const overload = Math.max(0, rawStress - derived.maxStress);
-
-    setSheet((prev) => {
-      const prevRaw = prev.current.stress + stressCost;
-      const drain = Math.max(0, prevRaw - derived.maxStress);
-      return {
-        ...prev,
-        current: {
-          ...prev.current,
-          stress: Math.min(derived.maxStress, prevRaw),
-          sanity: Math.max(0, prev.current.sanity - drain),
-        },
-        lastSavedAt: new Date().toISOString(),
-      };
-    });
-
-    if (overload > 0) {
-      const msg = `Sobrecarga Mental! -${overload} Sanidade e role na Tabela de Pânico`;
-      setOverloadAlert(msg);
-      showToast(msg, 'info');
-    } else {
-      setOverloadAlert(null);
-    }
-    return overload;
-  };
-
-  const handleInvokeDomFromCatalog = (
-    talent: AcquiredTalent,
-    stressCost: number,
-    dice: number[]
-  ): { sanityDrain: number } => {
-    const sanityDrain = applyDomStressAndOverload(stressCost);
-    const hasOne = dice.includes(1);
-    const successes = dice.filter((d) => d === 6).length;
-
-    if (hasOne) {
-      setSheet((prev) => ({
-        ...prev,
-        current: {
-          ...prev.current,
-          sanity: Math.max(0, prev.current.sanity - 1),
-        },
-        lastSavedAt: new Date().toISOString(),
-      }));
-    }
-
-    if (sanityDrain > 0) {
-      showToast(
-        `Sobrecarga Mental! -${sanityDrain} Sanidade e role na Tabela de Pânico`,
-        'info'
-      );
-    } else if (hasOne) {
-      showToast(
-        `Azar ao invocar ${talent.name} (1): −1 Sanidade! (${successes} sucessos)`,
-        'info'
-      );
-    } else {
-      showToast(
-        `${talent.name} invocado: ${successes} sucesso(s) • +${stressCost} Estresse.`,
-        'success'
-      );
-    }
-    return { sanityDrain };
   };
 
   const handleBuyItem = (item: EquipmentItem, quantity: number) => {
@@ -1692,13 +1895,8 @@ export function App() {
   };
 
   const handleAddCustomItem = async (item: EquipmentItem) => {
-    let savedItem = item;
-    try {
-      savedItem = await createCatalogItem(item);
-      setCatalogItems((prev) => [...prev, savedItem]);
-    } catch {
-      // Fallback local caso servidor momentaneamente indisponível
-    }
+    // Item personalizado fica na ficha do personagem, sem poluir o catálogo global.
+    const savedItem: EquipmentItem = { ...item, isCustom: true };
     setSheet((prev) => ({
       ...prev,
       customEquipment: [...prev.customEquipment, savedItem],
@@ -1706,7 +1904,7 @@ export function App() {
       lastSavedAt: new Date().toISOString(),
     }));
     showToast(
-      `"${savedItem.name}" cadastrado no catálogo e adicionado ao inventário.`,
+      `"${savedItem.name}" adicionado ao inventário do investigador.`,
       'success'
     );
   };
@@ -1718,19 +1916,6 @@ export function App() {
       lastSavedAt: new Date().toISOString(),
     }));
     showToast(`Saldo atualizado para $${Math.max(0, nextBalance)}.`, 'success');
-  };
-
-  const handleInvokeDomWithStress = (
-    talent: AcquiredTalent,
-    stressCost: number
-  ) => {
-    const overload = applyDomStressAndOverload(stressCost);
-    if (overload === 0) {
-      showToast(
-        `Invocando ${talent.name} (+${stressCost} Estresse) • Ocultismo enviado ao rolador.`,
-        'success'
-      );
-    }
   };
 
   const handleAdjustArmorRating = (
@@ -1858,6 +2043,59 @@ export function App() {
     showToast('Item removido do inventário.', 'info');
   };
 
+  /** Recarrega a ficha real do backend ao abrir o Inventário na campanha. */
+  const handleRefreshInventorySheet = async () => {
+    if (!activeCampaign?.id || !sheet.id) return;
+    try {
+      if (JSON.stringify(sheet) !== lastSavedJsonRef.current) {
+        const saved = await updateCampaignCharacter(
+          activeCampaign.id,
+          sheet.id,
+          sheet
+        );
+        lastSavedJsonRef.current = JSON.stringify(sheet);
+        setCampaignChars((prev) =>
+          prev.map((c) => (c.id === saved.id ? saved : c))
+        );
+      }
+      const fresh = await fetchCampaignCharacter(activeCampaign.id, sheet.id);
+      skipNextAutoSaveRef.current = true;
+      lastSavedJsonRef.current = JSON.stringify(fresh);
+      setSheet(fresh);
+    } catch {
+      // Silencioso: o modal segue com a ficha em memória.
+    }
+  };
+
+  /** Adiciona item encontrado na sessão direto na ficha real do backend. */
+  const handleAddInventoryItem = async (input: CampaignInventoryItemInput) => {
+    if (!activeCampaign?.id || !sheet.id) {
+      throw new Error('Abra o inventário dentro da campanha para adicionar itens.');
+    }
+    const updated = await addCampaignInventoryItem(
+      activeCampaign.id,
+      sheet.id,
+      input
+    );
+    skipNextAutoSaveRef.current = true;
+    lastSavedJsonRef.current = JSON.stringify(updated);
+    setSheet(updated);
+    setCampaignChars((prev) =>
+      prev.map((c) => (c.id === updated.id ? updated : c))
+    );
+    const sourceId = updated.sourceCharacterId ?? null;
+    if (sourceId) {
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c.id === sourceId
+            ? { ...updated, id: c.id, campaignId: undefined, sourceCharacterId: undefined }
+            : c
+        )
+      );
+    }
+    showToast('Item adicionado ao inventário.', 'success');
+  };
+
   const totalInventoryItems = useMemo(
     () => sheet.inventory.reduce((sum, entry) => sum + entry.quantity, 0),
     [sheet.inventory]
@@ -1924,6 +2162,13 @@ export function App() {
   );
 
   // =========================================================================
+  // JOGADOR: Arvore de Habilidades (24/7, nao depende do tunel da mesa)
+  // =========================================================================
+  if (isSkillsRoute) {
+    return <SkillTreePage characterId={skillsCharacterId} />;
+  }
+
+  // =========================================================================
   // MESA AO VIVO OFFLINE: pausa elegante para Mapa, Evidências e /mestre
   // =========================================================================
   if (isMasterArea || isPlayerMapRoute || isPlayerEvidenceRoute) {
@@ -1983,6 +2228,10 @@ export function App() {
           <TablePausedScreen
             checking={false}
             onRetry={retryTable}
+            onClose={() => {
+              setSubview(null);
+              navigate('/personagem');
+            }}
             onGoCharacters={() => {
               setSubview(null);
               navigate('/personagem');
@@ -1997,7 +2246,7 @@ export function App() {
   // =========================================================================
   // ÁREA ISOLADA DO MESTRE (/mestre)
   // =========================================================================
-  if (isMasterArea) {
+  if (isMasterArea && subview !== 'onboarding' && subview !== 'sheet') {
     if (!masterCampaignId) {
       if (!isMasterRoot) {
         navigate('/mestre', { replace: true });
@@ -2024,7 +2273,10 @@ export function App() {
               onOpenEvidence={(id) =>
                 navigate(`/mestre/campanha/${id}/evidencias`)
               }
-              onRefresh={() => void loadInitialData()}
+              onOpenSkills={(id) =>
+                navigate(`/mestre/campanha/${id}/habilidades`)
+              }
+              onRefresh={() => void loadInitialData(true)}
             />
           </PageTransition>
           {toastPortal}
@@ -2054,7 +2306,10 @@ export function App() {
               onOpenEvidence={(id) =>
                 navigate(`/mestre/campanha/${id}/evidencias`)
               }
-              onRefresh={() => void loadInitialData()}
+              onOpenSkills={(id) =>
+                navigate(`/mestre/campanha/${id}/habilidades`)
+              }
+              onRefresh={() => void loadInitialData(true)}
             />
           </PageTransition>
           {toastPortal}
@@ -2082,6 +2337,13 @@ export function App() {
           </div>
         );
       }
+      if (masterSection === 'skills') {
+        return (
+          <div className="fixed inset-0 z-40 overflow-hidden bg-[#080b0a] text-zinc-100">
+            <SkillTreeSkeleton label="Abrindo o editor da arvore..." />
+          </div>
+        );
+      }
       return (
         <div className="fixed inset-0 z-40 overflow-auto bg-[#080b0a] text-zinc-100">
           <SheetSkeleton label="Carregando fichas da mesa..." />
@@ -2105,7 +2367,9 @@ export function App() {
                   ? 'mapa'
                   : section === 'evidence'
                     ? 'evidencias'
-                    : 'fichas'
+                    : section === 'skills'
+                      ? 'habilidades'
+                      : 'fichas'
               }`
             )
           }
@@ -2129,7 +2393,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setPreviewAsPlayer((v) => !v)}
-                className={`pointer-events-auto rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md transition ${
+                className={`epi-touch pointer-events-auto rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md transition ${
                   previewAsPlayer
                     ? 'border-brass-400 bg-brass-450 text-argus-950'
                     : 'border-white/15 bg-zinc-900/90 text-zinc-100 hover:border-brass-400/60'
@@ -2157,6 +2421,7 @@ export function App() {
               previewAsPlayer={previewAsPlayer}
             />
           )}
+          renderSkills={() => <MasterSkillTreeEditor />}
         >
           {masterSection === 'characters' ? (
             <div className="epifania-dark min-h-full">
@@ -2176,10 +2441,12 @@ export function App() {
                   onSelectCharacter={(char) => void handleSelectCharacter(char)}
                   onStartOnboarding={() => {
                     setOnboardingOrigin('master-character');
+                    setOnboardingInitialSheet(null);
                     setSubview('onboarding');
                   }}
                   onCreateNpc={() => {
                     setOnboardingOrigin('master-npc');
+                    setOnboardingInitialSheet(null);
                     setSubview('onboarding');
                   }}
                   onDeleteCharacter={handleDeleteCampaignCharacter}
@@ -2238,7 +2505,7 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate('/')}
+                onClick={handleLeavePlayerCampaign}
                 className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
               >
                 <ArrowLeft className="h-3 w-3" />
@@ -2276,17 +2543,21 @@ export function App() {
               }}
               onChangeCurrent={handleChangeCurrent}
               onPushRoll={handlePushRoll}
-              onDomHazardSanityLoss={handleDomHazardSanityLoss}
               onUsePride={handleUsePride}
-              onInvokeDomWithStress={handleInvokeDomWithStress}
               onToggleEquipped={handleToggleEquipped}
               onRemoveItem={handleRemoveInventoryItem}
               onAdjustQuantity={handleAdjustConsumableQty}
+              onRefreshInventorySheet={handleRefreshInventorySheet}
+              onAddInventoryItem={handleAddInventoryItem}
               activeView="map"
               onOpenMap={() => navigate(`/campanha/${activeCampaign.id}/mapa`)}
               onOpenEvidence={() =>
                 navigate(`/campanha/${activeCampaign.id}/evidencias`)
               }
+              onOpenSkills={() => {
+                const targetId = sheet.sourceCharacterId || sheet.id;
+                if (targetId) navigate(`/personagens/${targetId}/habilidades`);
+              }}
             />
           </TacticalMapTab>
         </PageTransition>
@@ -2360,7 +2631,7 @@ export function App() {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/')}
+            onClick={handleLeavePlayerCampaign}
             className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
           >
             <ArrowLeft className="h-3 w-3" />
@@ -2391,17 +2662,21 @@ export function App() {
           }}
           onChangeCurrent={handleChangeCurrent}
           onPushRoll={handlePushRoll}
-          onDomHazardSanityLoss={handleDomHazardSanityLoss}
           onUsePride={handleUsePride}
-          onInvokeDomWithStress={handleInvokeDomWithStress}
           onToggleEquipped={handleToggleEquipped}
           onRemoveItem={handleRemoveInventoryItem}
           onAdjustQuantity={handleAdjustConsumableQty}
+          onRefreshInventorySheet={handleRefreshInventorySheet}
+          onAddInventoryItem={handleAddInventoryItem}
           activeView="evidence"
           onOpenMap={() => navigate(`/campanha/${activeCampaign.id}/mapa`)}
           onOpenEvidence={() =>
             navigate(`/campanha/${activeCampaign.id}/evidencias`)
           }
+          onOpenSkills={() => {
+            const targetId = sheet.sourceCharacterId || sheet.id;
+            if (targetId) navigate(`/personagens/${targetId}/habilidades`);
+          }}
         />
 
         {pendingGrantsModal}
@@ -2443,7 +2718,24 @@ export function App() {
         <SheetDock
           identity={sheet.identity}
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => {
+            if (tab === 'habilidades') {
+              const targetId =
+                sheetContext === 'catalog'
+                  ? sheet.id
+                  : sheet.sourceCharacterId || sheet.id;
+              if (!targetId || isLocalDraftId(targetId)) {
+                showToast(
+                  'A Arvore de Habilidades esta disponivel para investigadores salvos no servidor.',
+                  'info'
+                );
+                return;
+              }
+              navigate(`/personagens/${targetId}/habilidades`);
+              return;
+            }
+            setActiveTab(tab);
+          }}
           onReturnToHub={() => void handleReturnToHub()}
           usedPoints={usedPoints}
           totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
@@ -2490,11 +2782,26 @@ export function App() {
                   onChangeCurrent={handleChangeCurrent}
                   onResetCurrent={handleResetCurrent}
                   onChangeSkillLevel={handleChangeSkillLevel}
-                  onUpdateTalentPotency={handleUpdateTalentPotency}
-                  onInvokeDomWithStress={handleInvokeDomWithStress}
                   onAdjustArmorRating={handleAdjustArmorRating}
                   onAdjustConsumableQty={handleAdjustConsumableQty}
-                  onNavigateTab={setActiveTab}
+                  onNavigateTab={(tab) => {
+                    if (tab === 'habilidades') {
+                      const targetId =
+                        sheetContext === 'catalog'
+                          ? sheet.id
+                          : sheet.sourceCharacterId || sheet.id;
+                      if (!targetId || isLocalDraftId(targetId)) {
+                        showToast(
+                          'A Arvore de Habilidades esta disponivel para investigadores salvos no servidor.',
+                          'info'
+                        );
+                        return;
+                      }
+                      navigate(`/personagens/${targetId}/habilidades`);
+                      return;
+                    }
+                    setActiveTab(tab);
+                  }}
                 />
               )}
 
@@ -2506,9 +2813,14 @@ export function App() {
                   usedPoints={usedPoints}
                   totalPoints={campaignConfig.STARTING_ATTRIBUTE_POINTS}
                   skills={sheet.skills}
+                  usedTalentSlots={sheet.talents.reduce(
+                    (sum, t) => sum + Math.max(1, t.slotCost ?? 1),
+                    0
+                  )}
                   onChangeAttribute={handleChangeAttribute}
                   onSelectKeyAttribute={handleSelectKeyAttribute}
                   onResetAttributes={handleResetAttributes}
+                  onGoToTalents={() => setActiveTab('especialidades')}
                 />
               )}
 
@@ -2518,16 +2830,8 @@ export function App() {
                   talents={sheet.talents}
                   catalogAbilities={catalogAbilities}
                   maxTalentsLimit={maxTalentsLimit}
-                  intelecto={sheet.attributes.INT}
-                  occultSkillLevel={sheet.skills.occult ?? 0}
-                  currentStress={sheet.current.stress}
-                  maxStress={derived.maxStress}
-                  currentSanity={sheet.current.sanity}
-                  maxSanity={derived.maxSanity}
                   onAddTalent={handleAddTalent}
                   onRemoveTalent={handleRemoveTalent}
-                  onUpdatePotency={handleUpdateTalentPotency}
-                  onInvokeDom={handleInvokeDomFromCatalog}
                 />
                 </FadeUp>
               )}
@@ -2589,8 +2893,12 @@ export function App() {
           catalogAbilities={catalogAbilities}
           allowNpcFlag={isMaster && currentRole === 'MASTER' && Boolean(activeCampaign)}
           initialIsNpc={isMaster && onboardingOrigin === 'master-npc'}
+          initialSheet={onboardingInitialSheet}
           onSaveDraft={handleSaveWizardDraft}
-          onCancel={() => setSubview(null)}
+          onCancel={() => {
+            setOnboardingInitialSheet(null);
+            setSubview(null);
+          }}
           onComplete={handleCompleteOnboarding}
         />
       </div>
@@ -2601,44 +2909,40 @@ export function App() {
       activeCampaign?.id === campId
         ? activeCampaign
         : campaigns.find((c) => c.id === campId)!;
-    const mySessionId = getSessionId();
-    const inUseIds = camp.members
-      .filter(
-        (m) =>
-          m.role === 'PLAYER' &&
-          m.sessionId !== mySessionId &&
-          Boolean(m.campaignCharacterId)
-      )
-      .map((m) => m.campaignCharacterId as string);
-    const myCharacterId =
-      camp.myMembership?.campaignCharacterId ??
-      camp.currentMember?.campaignCharacterId ??
-      null;
+    const inUseIds = campaignPresence
+      .filter((p) => p.online && !p.isMe && p.sourceCharacterId)
+      .map((p) => p.sourceCharacterId as string);
+    const onlineIds = campaignPresence
+      .filter((p) => p.online && p.sourceCharacterId)
+      .map((p) => p.sourceCharacterId as string);
+    const catalogForPicker = characters.filter(
+      (c) => !c.isNpc && Boolean(c.id) && !isLocalDraftId(c.id ?? '')
+    );
     shellActive = 'inicio';
     shellRouteKey = `picker-${camp.id}`;
     shellContent = (
       <div className="epifania-dark min-h-full">
         <InvestigatorPicker
           campaign={camp}
-          instances={campaignChars}
-          catalog={[...localDrafts, ...characters]}
-          isLoading={isLoadingHub || isLoadingCampaignChars}
+          catalog={catalogForPicker}
+          isLoading={isLoadingHub}
           apiError={apiError}
-          selectedInstanceId={myCharacterId}
           busyKey={pickerBusyKey}
           actionError={agentActionError}
           inUseIds={inUseIds}
-          myCharacterId={myCharacterId}
+          onlineIds={onlineIds}
           onPick={handlePickCampaignInvestigator}
-          onImport={handleImportCatalogToCampaign}
           onCreateNew={() => {
             setOnboardingOrigin('campaign-picker');
+            setOnboardingInitialSheet(null);
             setSubview('onboarding');
           }}
           onBack={handlePickerBack}
           onRetry={() => {
-            void loadHubData();
-            void loadCampaignCharacters(camp.id);
+            void loadHubData(undefined, true);
+            void fetchCampaignPresence(camp.id)
+              .then(setCampaignPresence)
+              .catch(() => undefined);
           }}
         />
       </div>
@@ -2660,11 +2964,12 @@ export function App() {
         onEditAgent={handleEditCatalogCharacter}
         onCreateAgent={() => {
           setOnboardingOrigin('catalog');
+          setOnboardingInitialSheet(null);
           setSubview('onboarding');
         }}
         onDeleteCharacter={handleDeleteCharacter}
         onDeleteAgent={handleDeleteCharacter}
-        onRetryConnection={() => void loadHubData()}
+        onRetryConnection={() => void loadHubData(undefined, true)}
       />
     );
   } else {
@@ -2682,7 +2987,7 @@ export function App() {
         onEnterCampaign={handleEnterCampaignFromHome}
         onOpenCharacters={() => navigate('/personagem')}
         onEditCharacter={handleEditCatalogCharacter}
-        onRetry={() => void loadInitialData()}
+        onRetry={() => void loadInitialData(true)}
       />
     );
   }

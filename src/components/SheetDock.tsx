@@ -5,6 +5,7 @@ import {
   Backpack,
   Crown,
   FileText,
+  GitBranch,
   IdCard,
   Map as MapIcon,
   Package,
@@ -34,6 +35,7 @@ const TAB_ICONS: Record<NavTabId, React.ComponentType<{ className?: string }>> =
   ficha: FileText,
   atributos: Shield,
   especialidades: Sparkles,
+  habilidades: GitBranch,
   equipamento: Backpack,
   inventario: Package,
   identidade: IdCard,
@@ -46,6 +48,7 @@ const SHEET_TAB_IDS: NavTabId[] = [
   'ficha',
   'atributos',
   'especialidades',
+  'habilidades',
   'inventario',
   'identidade',
 ];
@@ -109,7 +112,7 @@ export const SheetDock: React.FC<SheetDockProps> = ({
             type="button"
             onClick={() => onSelectTab('identidade')}
             title="Abrir dossiê de Identidade"
-            className="flex shrink-0 items-center gap-2 rounded-lg pr-2 text-left transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50"
+            className="epi-touch flex shrink-0 items-center gap-2 rounded-lg pr-2 text-left transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50"
           >
             <span className="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-brass-400/35 bg-argus-900">
               {identity.portraitUrl ? (

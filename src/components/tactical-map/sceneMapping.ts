@@ -35,6 +35,8 @@ export function sceneTokenToMapToken(token: SceneTokenInfo): MapToken {
     campaignCharacterId: token.campaignCharacterId,
     isHidden: token.isHidden,
     isLocked: token.isLocked,
+    showVitalsToPlayers: token.showVitalsToPlayers,
+    linkedCharacter: token.linkedCharacter ?? null,
   };
 }
 

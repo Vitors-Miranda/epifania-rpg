@@ -48,7 +48,7 @@ export function getItemTopPill(item: EquipmentItem): string {
   if (stats?.damage) {
     return `DANO ${stats.damage} • PESO ${weight}`.toUpperCase();
   }
-  return `${item.category === 'Investigação e Sobrevivência' ? 'SUPRIMENTO' : item.category} • PESO ${weight}`.toUpperCase();
+  return `${item.category === 'Equipamentos' ? 'SUPRIMENTO' : item.category} • PESO ${weight}`.toUpperCase();
 }
 
 interface ItemArtworkProps {

@@ -15,6 +15,8 @@ const ACTIVE_AGENT_KEY = 'argus_active_agent_id';
 const AGENTS_CACHE_KEY = 'argus_agents_cache_v1';
 
 let memoryToken: string | null = null;
+/** Fallback seguro quando sessionStorage está bloqueado: aba distinta em memória. */
+let memoryTabId: string | null = null;
 
 /** Gera um UUID v4 (crypto.randomUUID com fallback para navegadores antigos). */
 function generateUuidV4(): string {
@@ -124,7 +126,8 @@ export function getClientId(): string {
       window.sessionStorage.setItem(TAB_ID_KEY, tabId);
     }
   } catch {
-    tabId = tabId || 'shared-tab';
+    if (!memoryTabId) memoryTabId = generateUuidV4();
+    tabId = memoryTabId;
   }
   return `${base}|${tabId}`;
 }

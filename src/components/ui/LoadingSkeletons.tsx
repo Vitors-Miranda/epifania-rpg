@@ -443,6 +443,87 @@ export const MasterPanelSkeleton: React.FC<{
   </SkeletonGroup>
 );
 
+/* -------------------------------------------------------------------------- */
+/*  ARVORE DE HABILIDADES                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const SkillTreeSkeleton: React.FC<{
+  label?: string;
+  className?: string;
+}> = ({ label = 'Revelando a arvore de habilidades...', className = '' }) => {
+  const ghostNodes = [
+    { left: '12%', top: '48%' },
+    { left: '34%', top: '28%' },
+    { left: '34%', top: '68%' },
+    { left: '58%', top: '44%' },
+    { left: '78%', top: '26%' },
+    { left: '78%', top: '66%' },
+  ];
+  return (
+    <SkeletonGroup
+      label={label}
+      className={`relative h-full min-h-0 w-full flex-1 overflow-hidden bg-[#080b0a] text-zinc-100 ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 opacity-60"
+        style={BOARD_DOTS_STYLE}
+      />
+      <div aria-hidden="true" className="absolute inset-0 flex flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-500/10 bg-[#0b110e]/85 px-3 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-9 w-9 rounded-lg" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-2 w-24 rounded-full" />
+              <Skeleton className="h-3 w-40 max-w-[45vw] rounded-full" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 w-24 rounded-full border-amber-500/20" />
+            <Skeleton className="hidden h-9 w-24 rounded-lg sm:block" />
+          </div>
+        </div>
+        <div className="relative min-h-0 flex-1 overflow-hidden p-4 sm:p-8">
+          <svg
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full"
+            viewBox="0 0 1000 520"
+            preserveAspectRatio="none"
+          >
+            <path d="M 140 260 C 220 200, 260 170, 340 148" fill="none" stroke="rgba(217,155,56,0.32)" strokeWidth="1.5" strokeDasharray="5 7" />
+            <path d="M 140 260 C 220 320, 260 350, 340 356" fill="none" stroke="rgba(217,155,56,0.22)" strokeWidth="1.5" strokeDasharray="5 7" />
+            <path d="M 420 148 C 500 200, 520 230, 580 230" fill="none" stroke="rgba(217,155,56,0.28)" strokeWidth="1.5" strokeDasharray="5 7" />
+            <path d="M 420 356 C 500 320, 520 290, 580 230" fill="none" stroke="rgba(111,191,155,0.22)" strokeWidth="1.5" strokeDasharray="5 7" />
+            <path d="M 660 230 C 720 210, 740 180, 790 140" fill="none" stroke="rgba(217,155,56,0.22)" strokeWidth="1.5" strokeDasharray="5 7" />
+            <path d="M 660 230 C 720 270, 740 300, 790 348" fill="none" stroke="rgba(111,191,155,0.20)" strokeWidth="1.5" strokeDasharray="5 7" />
+          </svg>
+          {ghostNodes.map((pos, i) => (
+            <div
+              key={i}
+              className="epi-skeleton absolute w-[118px] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-amber-500/15 bg-[#0e1613]/80 p-2.5 shadow-[0_12px_30px_-18px_rgba(0,0,0,0.9)] sm:w-[140px]"
+              style={{ left: pos.left, top: pos.top }}
+            >
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-8 w-8 shrink-0 rounded-lg border-amber-500/15 bg-emerald-950/40" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-2.5 w-4/5 rounded-full" />
+                  <Skeleton className="h-2 w-1/2 rounded-full" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4">
+        <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-[#0b1310]/95 px-4 py-2 text-[11px] font-medium tracking-wide text-amber-100/85 shadow-lg">
+          <Skeleton className="h-3.5 w-3.5 rounded-full border-amber-500/30" />
+          <span>{label}</span>
+        </div>
+      </div>
+    </SkeletonGroup>
+  );
+};
+
 export const MapErrorFallback: React.FC<{
   onRetry: () => void;
   message?: string;

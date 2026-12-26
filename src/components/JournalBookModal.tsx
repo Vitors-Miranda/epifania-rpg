@@ -3,17 +3,12 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   BookOpen,
-  Check,
   Flame,
   HelpCircle,
   IdCard,
   MapPin,
-  Package,
-  RotateCcw,
   Search,
   Sparkles,
-  Swords,
-  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -22,12 +17,9 @@ import {
   SKILL_DEFINITIONS,
   type AttributeKey,
 } from '../config/campaignConfig';
-import { EQUIPMENT_CATALOG } from '../data/equipmentCatalog';
 import type {
-  AcquiredTalent,
   CharacterSheetState,
   CurrentSessionState,
-  EquipmentItem,
   RollRequest,
 } from '../types/character';
 import {
@@ -35,23 +27,19 @@ import {
   getFullName,
   getInitials,
   getMaxTalentsLimit,
-  isWeaponMelee,
-  parseArmorRating,
-  parseEquipmentBonus,
   sumSkillPoints,
 } from '../utils/yzeCalculations';
 import { FieldNotebook } from './FieldNotebook';
 import { VitalityTrackers } from './VitalityTrackers';
 
 type BookmarkId = 'dossie' | 'anotacoes';
-export type JournalInitialBookmark = 'ficha' | 'inventario' | 'anotacoes';
+export type JournalInitialBookmark = 'ficha' | 'anotacoes';
 
 interface JournalBookModalProps {
   open: boolean;
   initialBookmark: JournalInitialBookmark;
   onClose: () => void;
   sheet: CharacterSheetState;
-  catalogItems: EquipmentItem[];
   noteContent: string;
   isSavingNote: boolean;
   isNoteDirty: boolean;
@@ -61,10 +49,6 @@ interface JournalBookModalProps {
   /** Fecha o livro e abre o modal 3D com a parada montada. */
   onRollRequest: (request: RollRequest) => void;
   onChangeCurrent: (field: keyof CurrentSessionState, delta: number) => void;
-  onInvokeDomWithStress: (talent: AcquiredTalent, stressCost: number) => void;
-  onToggleEquipped: (itemId: string) => void;
-  onRemoveItem: (itemId: string) => void;
-  onAdjustQuantity: (item: EquipmentItem, delta: number) => void;
 }
 
 const CLUE_KINDS = [
@@ -112,14 +96,14 @@ const PageLabel: React.FC<{ children: React.ReactNode; count?: string }> = ({
 /**
  * Modal central em formato de livro aberto (duas páginas): couro verde-escuro
  * com costura, miolo em pergaminho fosco e marca-páginas verticais animados.
- * Marca-página 1 = Dossiê (ficha + inventário); 2 = Anotações (caderneta).
+ * Marca-página 1 = Dossiê (ficha); 2 = Anotações (caderneta).
+ * O Inventário é um modal separado (InventoryModal), fora desta árvore.
  */
 export const JournalBookModal: React.FC<JournalBookModalProps> = ({
   open,
   initialBookmark,
   onClose,
   sheet,
-  catalogItems,
   noteContent,
   isSavingNote,
   isNoteDirty,
@@ -128,27 +112,24 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
   onSaveNoteNow,
   onRollRequest,
   onChangeCurrent,
-  onInvokeDomWithStress,
-  onToggleEquipped,
-  onRemoveItem,
-  onAdjustQuantity,
 }) => {
   const reduced = useReducedMotion();
   const [bookmark, setBookmark] = useState<BookmarkId>(
     initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie'
   );
 
-  // Reposiciona o livro ao abrir pelo dock (Ficha / Inventário / Anotações)
+  // Reposiciona o livro ao abrir pelo dock (Ficha / Anotações)
   useEffect(() => {
     if (!open) return;
     setBookmark(initialBookmark === 'anotacoes' ? 'anotacoes' : 'dossie');
   }, [open, initialBookmark]);
 
-  // Fechar com Esc
+  // Fechar o livro com Esc
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -174,37 +155,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     () => sumSkillPoints(sheet.skills),
     [sheet.skills]
   );
-
-  const allEquipment = useMemo(() => {
-    const base = catalogItems.length > 0 ? catalogItems : EQUIPMENT_CATALOG;
-    const map = new Map<string, EquipmentItem>();
-    for (const item of base) map.set(item.id, item);
-    for (const item of sheet.customEquipment ?? []) map.set(item.id, item);
-    return Array.from(map.values());
-  }, [catalogItems, sheet.customEquipment]);
-
-  const inventoryRows = useMemo(() => {
-    const byId = new Map(allEquipment.map((item) => [item.id, item]));
-    return (sheet.inventory ?? [])
-      .map((entry) => {
-        const item = byId.get(entry.itemId);
-        return item ? { entry, item } : null;
-      })
-      .filter(
-        (pair): pair is { entry: (typeof sheet.inventory)[number]; item: EquipmentItem } =>
-          pair !== null
-      );
-  }, [allEquipment, sheet.inventory]);
-
-  const totalItems = inventoryRows.reduce(
-    (sum, row) => sum + row.entry.quantity,
-    0
-  );
-  const totalWeight = inventoryRows.reduce(
-    (sum, row) => sum + row.item.weight * row.entry.quantity,
-    0
-  );
-  const capacity = sheet.attributes.FOR * 2;
 
   const investedSkills = SKILL_DEFINITIONS.filter(
     (skill) => (sheet.skills[skill.id] ?? 0) > 0
@@ -247,40 +197,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     });
   };
 
-  const requestDomRoll = (talent: AcquiredTalent) => {
-    const potency = talent.selectedPotency || talent.minCost || 1;
-    onInvokeDomWithStress(talent, potency);
-    onRollRequest({
-      id: `dom-${talent.instanceId}-${Date.now()}`,
-      label: `${talent.name} (+${potency} Estresse)`,
-      sourceType: 'dom',
-      attributeKey: 'INT',
-      skillId: 'occult',
-      baseDice: sheet.attributes.INT + (sheet.skills.occult ?? 0),
-      equipmentDice: 0,
-      allowPush: false,
-      autoRoll: true,
-      isDomInvocation: true,
-      stressSpent: potency,
-    });
-  };
-
-  const requestWeaponRoll = (item: EquipmentItem) => {
-    const melee = isWeaponMelee(item);
-    const attrKey: AttributeKey = melee ? 'FOR' : 'AGI';
-    const skillId = melee ? 'brawl' : 'marksmanship';
-    onRollRequest({
-      id: `wpn-${item.id}-${Date.now()}`,
-      label: `Ataque: ${item.name}`,
-      sourceType: 'weapon',
-      attributeKey: attrKey,
-      skillId,
-      baseDice: sheet.attributes[attrKey] + (sheet.skills[skillId] ?? 0),
-      equipmentDice: parseEquipmentBonus(item.stats?.bonus),
-      allowPush: true,
-    });
-  };
-
   const filterClass =
     sheet.identity.portraitFilter === 'bw'
       ? 'grayscale contrast-125'
@@ -291,10 +207,10 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
   /* ------------------------------ Páginas ------------------------------ */
 
   const dossierLeft = (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       {/* Retrato + identidade */}
       <div className="flex items-start gap-3">
-        <div className="relative h-[88px] w-[70px] shrink-0 overflow-hidden rounded-md border border-[#9a6f26]/60 bg-[#d9c9a6] p-0.5 shadow-[0_2px_10px_rgba(60,42,16,0.35)]">
+        <div className="relative h-[74px] w-[60px] shrink-0 overflow-hidden rounded-md border border-[#9a6f26]/60 bg-[#d9c9a6] p-0.5 shadow-[0_2px_10px_rgba(60,42,16,0.35)]">
           {sheet.identity.portraitUrl ? (
             <img
               src={sheet.identity.portraitUrl}
@@ -311,7 +227,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
           <p className="font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-[#8a5a22]">
             Dossiê do investigador • Agência Argus
           </p>
-          <h2 className="mt-0.5 truncate font-editorial text-2xl font-semibold leading-tight text-[#221910]">
+          <h2 className="mt-0.5 truncate font-editorial text-[22px] font-semibold leading-tight text-[#221910]">
             {fullName}
           </h2>
           <p className="truncate text-xs text-[#6b5a44]">
@@ -342,7 +258,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
                 type="button"
                 onClick={() => requestAttributeRoll(def.key)}
                 title={`Rolar ${def.name} (${sheet.attributes[def.key]}d6)`}
-                className={`relative rounded-lg border px-2 py-1.5 text-center transition active:scale-[0.97] ${
+                className={`relative rounded-lg border px-2 py-1 text-center transition active:scale-[0.97] ${
                   isKey
                     ? 'border-[#9a6f26] bg-[#ead9b3] ring-1 ring-[#9a6f26]/30'
                     : 'border-[#b9a57e]/80 bg-[#f2e9d5]/65 hover:border-[#9a6f26] hover:bg-[#f8f1e0]'
@@ -357,7 +273,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
                 <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-[#7a6a52]">
                   {def.key}
                 </span>
-                <span className="block font-mono text-xl font-bold leading-none tabular-nums text-[#221910]">
+                <span className="block font-mono text-lg font-bold leading-none tabular-nums text-[#221910]">
                   {sheet.attributes[def.key]}
                 </span>
               </button>
@@ -377,61 +293,6 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
         />
       </div>
 
-      {/* Especialidades & Dons */}
-      <div>
-        <PageLabel count={`${sheet.talents.length}/${maxTalentsLimit}`}>
-          Especialidades &amp; Dons
-        </PageLabel>
-        {sheet.talents.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-[#b9a57e] bg-[#f2e9d5]/40 px-3 py-2.5 text-center text-[11px] text-[#7a6a52]">
-            Nenhuma especialidade ou dom adquirido.
-          </p>
-        ) : (
-          <div className="space-y-1.5">
-            {sheet.talents.map((talent) => {
-              const isDom = talent.category === 'dom';
-              return (
-                <div
-                  key={talent.instanceId}
-                  title={talent.description}
-                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
-                    isDom
-                      ? 'border-[#9a6f26]/55 bg-[#ead9b3]/60'
-                      : 'border-[#b9a57e]/70 bg-[#f2e9d5]/50'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[#221910]">
-                      {isDom ? (
-                        <Flame className="h-3 w-3 shrink-0 text-[#9a4b1e]" />
-                      ) : (
-                        <Sparkles className="h-3 w-3 shrink-0 text-[#7a4b1e]" />
-                      )}
-                      <span className="truncate">{talent.name}</span>
-                    </p>
-                    <p className="truncate font-mono text-[9px] text-[#7a6a52]">
-                      {isDom
-                        ? `Dom • ${talent.costLabel || `${talent.minCost}–${talent.maxCost} Estresse`}`
-                        : talent.description}
-                    </p>
-                  </div>
-                  {isDom && (
-                    <button
-                      type="button"
-                      onClick={() => requestDomRoll(talent)}
-                      data-hud-click="click"
-                      title="Invoca o dom: soma Estresse e rola Intelecto + Ocultismo"
-                      className="shrink-0 rounded-full bg-[#132a21] px-2.5 py-1 font-mono text-[9px] font-bold text-[#f1e4c6] transition hover:bg-[#1b3a2e]"
-                    >
-                      Invocar (+{talent.selectedPotency || talent.minCost || 1})
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
     </div>
   );
 
@@ -479,118 +340,43 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
         )}
       </div>
 
-      {/* Inventário / Equipamento */}
+      {/* Especialidades & Dons (pergunta direita, abaixo de Perícias) */}
       <div>
-        <PageLabel count={`${totalItems} itens • carga ${totalWeight.toFixed(1).replace(/\.0$/, '')}/${capacity}`}>
-          Inventário / Equipamento
+        <PageLabel count={`${sheet.talents.length}/${maxTalentsLimit}`}>
+          Especialidades &amp; Dons
         </PageLabel>
-        {inventoryRows.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[#b9a57e] bg-[#f2e9d5]/40 px-3 py-4 text-center">
-            <Package className="mx-auto mb-1 h-5 w-5 text-[#9a8a70]" />
-            <p className="text-[11px] font-semibold text-[#5a452a]">
-              Inventário vazio
-            </p>
-            <p className="mt-0.5 text-[10px] leading-relaxed text-[#7a6a52]">
-              Itens enviados pelo Mestre entram aqui ao aceitar a pendência.
-            </p>
-          </div>
+        {sheet.talents.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-[#b9a57e] bg-[#f2e9d5]/40 px-3 py-2.5 text-center text-[11px] text-[#7a6a52]">
+            Nenhuma especialidade ou dom adquirido.
+          </p>
         ) : (
-          <div className="space-y-2">
-            {inventoryRows.map(({ entry, item }) => {
-              const isEquipped = Boolean(entry.equipped);
-              const isArmor = item.category === 'Armaduras';
-              const armorRating = isArmor
-                ? sheet.armorRatings[item.id] ??
-                  parseArmorRating(item.stats?.armor)
-                : null;
+          <div className="space-y-1.5">
+            {sheet.talents.map((talent) => {
+              const isDom = talent.category === 'dom';
               return (
                 <div
-                  key={entry.itemId}
-                  className={`rounded-lg border p-2 ${
-                    isEquipped
-                      ? 'border-[#9a6f26] bg-[#f2e9d5]/75 ring-1 ring-[#9a6f26]/20'
-                      : 'border-[#b9a57e]/70 bg-[#f2e9d5]/45'
+                  key={talent.instanceId}
+                  title={talent.description}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                    isDom
+                      ? 'border-[#9a6f26]/55 bg-[#ead9b3]/60'
+                      : 'border-[#b9a57e]/70 bg-[#f2e9d5]/50'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[#221910]">
-                        {item.name}
-                        <span className="ml-1 font-mono text-[10px] font-bold text-[#7a4b1e]">
-                          ×{entry.quantity}
-                        </span>
-                      </p>
-                      <p className="truncate font-mono text-[9px] uppercase tracking-wider text-[#7a6a52]">
-                        {item.category}
-                        {isArmor && armorRating !== null
-                          ? ` • Armadura ${armorRating}`
-                          : ''}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[8px] font-bold uppercase ${
-                        isEquipped
-                          ? 'bg-[#132a21] text-[#f1e4c6]'
-                          : 'border border-[#b9a57e] bg-[#f8f1e0] text-[#7a6a52]'
-                      }`}
-                    >
-                      {isEquipped ? 'Em cena' : 'Guardado'}
-                    </span>
-                  </div>
-
-                  {(item.summary || item.description) && (
-                    <p className="mt-1 line-clamp-1 text-[10px] leading-snug text-[#6b5a44]">
-                      {item.summary || item.description}
-                    </p>
-                  )}
-
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onToggleEquipped(entry.itemId)}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[9px] font-semibold transition ${
-                        isEquipped
-                          ? 'border border-[#b9a57e] bg-[#f8f1e0] text-[#5a452a] hover:border-[#9a6f26]'
-                          : 'bg-[#132a21] text-[#f1e4c6] hover:bg-[#1b3a2e]'
-                      }`}
-                    >
-                      {isEquipped ? (
-                        <>
-                          <RotateCcw className="h-2.5 w-2.5" /> Guardar
-                        </>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[#221910]">
+                      {isDom ? (
+                        <Flame className="h-3 w-3 shrink-0 text-[#9a4b1e]" />
                       ) : (
-                        <>
-                          <Check className="h-2.5 w-2.5" /> Equipar
-                        </>
+                        <Sparkles className="h-3 w-3 shrink-0 text-[#7a4b1e]" />
                       )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAdjustQuantity(item, -1)}
-                      title="Usar uma unidade"
-                      className="inline-flex items-center gap-1 rounded-md border border-[#b9a57e] bg-[#f8f1e0] px-2 py-1 text-[9px] font-semibold text-[#5a452a] transition hover:border-[#9a6f26]"
-                    >
-                      <Package className="h-2.5 w-2.5" /> Usar
-                    </button>
-                    {item.category === 'Armas' && (
-                      <button
-                        type="button"
-                        onClick={() => requestWeaponRoll(item)}
-                        data-hud-click="click"
-                        title={`Rolar ataque com ${item.name}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#9a6f26]/50 bg-[#ead9b3]/70 px-2 py-1 text-[9px] font-semibold text-[#5c3a14] transition hover:border-[#9a6f26]"
-                      >
-                        <Swords className="h-2.5 w-2.5" /> Atacar
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onRemoveItem(entry.itemId)}
-                      title="Remover uma unidade do inventário"
-                      className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#7a3a2e]/30 bg-[#f8f1e0] px-2 py-1 text-[9px] font-semibold text-[#7a3a2e] transition hover:border-[#7a3a2e]/60"
-                    >
-                      <Trash2 className="h-2.5 w-2.5" /> Remover
-                    </button>
+                      <span className="truncate">{talent.name}</span>
+                    </p>
+                    <p className="truncate font-mono text-[9px] text-[#7a6a52]">
+                      {isDom
+                        ? `Dom${talent.costLabel ? ` • ${talent.costLabel}` : ''}`
+                        : talent.description}
+                    </p>
                   </div>
                 </div>
               );
@@ -695,7 +481,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
     {
       id: 'dossie',
       label: 'Dossiê',
-      title: 'Dossiê • Ficha + Inventário',
+      title: 'Dossiê • Ficha do investigador',
       icon: IdCard,
       bg: '#6b4a2a',
       text: '#f6ead2',
@@ -806,7 +592,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
                           {dossierLeft}
                         </section>
                         <section
-                          aria-label="Página direita: perícias e inventário"
+                          aria-label="Página direita: perícias e especialidades"
                           className="epifania-book-scroll shrink-0 border-t border-[#b9a57e]/50 px-5 py-5 sm:px-7 md:min-h-0 md:overflow-y-auto md:border-l md:border-t-0 md:pb-8 md:pl-8"
                         >
                           {dossierRight}
@@ -879,6 +665,7 @@ export const JournalBookModal: React.FC<JournalBookModalProps> = ({
               })}
             </div>
           </motion.div>
+
         </motion.div>
       )}
     </AnimatePresence>,

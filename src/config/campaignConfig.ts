@@ -25,6 +25,8 @@ export interface SkillDefinition {
   name: string;
   attribute: AttributeKey;
   specialty: string;
+  /** Chave do ícone Lucide exibido ao lado do nome. */
+  icon: string;
 }
 
 export interface CampaignConfig {
@@ -137,7 +139,7 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     derivedFocus: 'Vida Máx. & Iniciativa',
     mechanicalSummary:
       'Contribui para a Vida Máxima e Resistência Física. Base principal para disparos, esquiva, infiltração e destreza manual.',
-    governedExamples: ['Pontaria', 'Furtividade', 'Mobilidade'],
+    governedExamples: ['Condução', 'Furtividade', 'Mobilidade', 'Pontaria'],
   },
   {
     key: 'INT',
@@ -147,7 +149,7 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     derivedFocus: 'Sanidade Máx. & Dons',
     mechanicalSummary:
       'Eleva a Sanidade Máxima e amplia a capacidade inicial de Especialidades e Dons.',
-    governedExamples: ['Observação', 'Investigação', 'Ocultismo'],
+    governedExamples: ['Investigação', 'Observação', 'Ocultismo', 'Ofícios', 'Sobrevivência'],
   },
   {
     key: 'PRE',
@@ -157,100 +159,120 @@ export const ATTRIBUTE_DEFINITIONS: AttributeDefinition[] = [
     derivedFocus: 'Dons & Resistência Mental',
     mechanicalSummary:
       'Compõe a Resistência Mental e amplia a capacidade inicial de Especialidades e Dons. Sustenta persuasão, intuição e medicina.',
-    governedExamples: ['Persuasão', 'Intuição', 'Medicina / Prim. Socorros'],
+    governedExamples: ['Presença', 'Intuição', 'Medicina', 'Persuasão'],
   },
 ];
 
-// 15 Perícias Oficiais de Epifania (Anos 1930)
+// 15 Perícias Oficiais de Epifania (Anos 1930), agrupadas por atributo base.
+// FOR (3) • AGI (4) • INT (5) • PRE (3)
 export const SKILL_DEFINITIONS: SkillDefinition[] = [
+  // Força (FOR) — 3
   {
     id: 'brawl',
     name: 'Combate Corpo a Corpo',
     attribute: 'FOR',
     specialty: 'Briga, bloqueios e golpes próximos',
-  },
-  {
-    id: 'endurance',
-    name: 'Vigor',
-    attribute: 'FOR',
-    specialty: 'Resistência física, fôlego e esforço',
+    icon: 'swords',
   },
   {
     id: 'force',
     name: 'Força Bruta',
     attribute: 'FOR',
     specialty: 'Arrombar, erguer e empurrar cargas',
+    icon: 'dumbbell',
   },
   {
-    id: 'marksmanship',
-    name: 'Pontaria',
+    id: 'endurance',
+    name: 'Vigor',
+    attribute: 'FOR',
+    specialty: 'Resistência física, fôlego e esforço',
+    icon: 'heart-pulse',
+  },
+  // Agilidade (AGI) — 4
+  {
+    id: 'driving',
+    name: 'Condução',
     attribute: 'AGI',
-    specialty: 'Revólver .38, pistola e carabina',
+    specialty: 'Dirigir carros, trens e veículos da época',
+    icon: 'car',
   },
   {
     id: 'stealth',
     name: 'Furtividade',
     attribute: 'AGI',
     specialty: 'Infiltração em cabines e vigilância',
+    icon: 'eye-off',
   },
   {
     id: 'mobility',
     name: 'Mobilidade',
     attribute: 'AGI',
     specialty: 'Esquiva, corrida, saltos e reflexos',
+    icon: 'footprints',
   },
   {
-    id: 'sleight',
-    name: 'Ofícios & Mãos Leves',
+    id: 'marksmanship',
+    name: 'Pontaria',
     attribute: 'AGI',
-    specialty: 'Gazuas, sabotagem e destreza fina',
+    specialty: 'Revólver, pistola e carabina',
+    icon: 'crosshair',
+  },
+  // Intelecto (INT) — 5
+  {
+    id: 'investigation',
+    name: 'Investigação',
+    attribute: 'INT',
+    specialty: 'Análise forense, arquivos e dedução',
+    icon: 'search',
   },
   {
     id: 'observation',
     name: 'Observação',
     attribute: 'INT',
     specialty: 'Pistas, vagões e rastros anômalos',
-  },
-  {
-    id: 'investigation',
-    name: 'Investigação',
-    attribute: 'INT',
-    specialty: 'Análise forense, arquivos e dedução',
+    icon: 'eye',
   },
   {
     id: 'occult',
     name: 'Ocultismo',
     attribute: 'INT',
     specialty: 'Rituais, o Véu e invocação de Dons',
+    icon: 'moon',
   },
   {
-    id: 'technology',
-    name: 'Tecnologia & Mecânica',
+    id: 'sleight',
+    name: 'Ofícios',
     attribute: 'INT',
-    specialty: 'Motores, rádios e reparos dos anos 1930',
+    specialty: 'Gazuas, ferramentas, sabotagem e reparos',
+    icon: 'wrench',
+  },
+  {
+    id: 'survival',
+    name: 'Sobrevivência',
+    attribute: 'INT',
+    specialty: 'Trilhas, clima, fome e orientação em campo',
+    icon: 'compass',
+  },
+  // Presença (PRE) — 3
+  {
+    id: 'empathy',
+    name: 'Intuição',
+    attribute: 'PRE',
+    specialty: 'Leitura de intenções e resistência mental',
+    icon: 'brain',
+  },
+  {
+    id: 'medicine',
+    name: 'Medicina',
+    attribute: 'PRE',
+    specialty: 'Estabilizar feridos e tratar choque',
+    icon: 'briefcase-medical',
   },
   {
     id: 'persuasion',
     name: 'Persuasão',
     attribute: 'PRE',
     specialty: 'Interrogatório, etiqueta, intimidação e música',
-  },
-  {
-    id: 'empathy',
-    name: 'Intuição',
-    attribute: 'PRE',
-    specialty: 'Leitura de intenções e resistência mental',
-  },
-  {
-    id: 'medicine',
-    name: 'Medicina / Prim. Socorros',
-    attribute: 'PRE',
-    specialty: 'Estabilizar feridos e tratar choque',
-  },
-  {
-    id: 'command',
-    name: 'Liderança & Sangue-Frio',
-    attribute: 'PRE',
-    specialty: 'Manter a calma do grupo sob pânico',
+    icon: 'messages-square',
   },
 ];

@@ -9,16 +9,21 @@
     "dev:backend": "npm --prefix server run dev",
     "dev:db": "docker compose --profile local-db up -d postgres",
     "dev:all": "npm run dev:db && npm run dev",
-    "build:web": "cross-env VITE_CHARACTERS_API_URL=/api VITE_TABLE_API_URL=https://relative-archives-soma-expression.trycloudflare.com npm run build",
+    "build:web": "cross-env VITE_CHARACTERS_API_URL=/api VITE_TABLE_API_URL=https://expo-providence-pickup-const.trycloudflare.com npm run build",
     "deploy:web": "npm run build:web && wrangler deploy",
     "start:mesa": "docker compose --env-file .env.mesa --profile mesa up -d --build",
     "stop:mesa": "docker compose --env-file .env.mesa --profile mesa down",
     "migrate:prod": "dotenv -e .env.mesa -- npm --prefix server run prisma:migrate:deploy",
+    "seed:catalog:prod": "dotenv -e .env.mesa -- npm --prefix server run seed:catalog",
     "migrate:r2": "dotenv -e .env.mesa -- npm --prefix server run migrate:r2 --",
     "start:docker": "npm run start:mesa",
     "stop:docker": "npm run stop:mesa",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "qa:test": "cross-env QA_TARGET=prod QA_BASE_URL=https://epifania.vitors.workers.dev QA_API_URL=https://epifania.vitors.workers.dev playwright test qa/public.spec.ts",
+    "qa:test:local": "cross-env QA_TARGET=local QA_BASE_URL=http://localhost:5173 QA_API_URL=http://127.0.0.1:3001 playwright test qa/public.spec.ts",
+    "qa:test:local:all": "cross-env QA_TARGET=local QA_BASE_URL=http://localhost:5173 QA_API_URL=http://127.0.0.1:3001 QA_ALLOW_WRITES=1 dotenv -e server/.env -- playwright test",
+    "qa:test:all": "playwright test"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -34,6 +39,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/three": "^0.187.0",

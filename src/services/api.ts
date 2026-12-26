@@ -11,6 +11,8 @@ export {
   createCharacter,
   updateCharacter,
   deleteCharacter,
+  fetchCatalogGifts,
+  fetchCatalogEquipment,
   requestPortraitUploadUrl,
   uploadCharacterPortrait,
   normalizeCharacterSheet,

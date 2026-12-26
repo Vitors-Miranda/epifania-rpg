@@ -168,7 +168,7 @@
 .epifania-dark .focus\:ring-brass-400\/40:focus { --tw-ring-color: rgba(212,168,83, 0.4); }
 .epifania-dark .from-argus-800 { --tw-gradient-from: rgb(27,46,36) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 .epifania-dark .from-argus-900 { --tw-gradient-from: rgb(27,46,36) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
-.epifania-dark .from-white { --tw-gradient-from: rgb(255,255,255) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+.epifania-dark .from-white { --tw-gradient-from: rgba(255,255,255, 0.06) var(--tw-gradient-from-position); --tw-gradient-to: rgb(0 0 0 / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
 .epifania-dark .hover\:bg-amber-100:hover { background-color: rgba(217,119,6, 0.14); }
 .epifania-dark .hover\:bg-argus-100:hover { background-color: rgba(212,168,83, 0.1); }
 .epifania-dark .hover\:bg-argus-600\/20:hover { background-color: rgba(27,46,36, 0.2); }
@@ -298,7 +298,7 @@
 .epifania-dark .text-white\/80 { color: rgba(255,255,255, 0.8); }
 .epifania-dark .to-argus-950 { --tw-gradient-to: rgb(27,46,36) var(--tw-gradient-to-position); }
 .epifania-dark .to-black\/20 { --tw-gradient-to: rgb(0,0,0) var(--tw-gradient-to-position); }
-.epifania-dark .to-brass-100\/25 { --tw-gradient-to: rgb(212,168,83) var(--tw-gradient-to-position); }
+.epifania-dark .to-brass-100\/25 { --tw-gradient-to: rgba(212,168,83, 0.22) var(--tw-gradient-to-position); }
 .epifania-dark .to-brass-400\/50 { --tw-gradient-to: rgb(212,168,83) var(--tw-gradient-to-position); }
 .epifania-dark .group:hover .group-hover\:text-argus-900,
 .epifania-dark .group:hover .group-hover\:text-argus-800,

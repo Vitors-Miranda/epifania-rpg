@@ -23,13 +23,13 @@ interface WizardStepperProps {
  * grandes): indicador quadrado-suave + rótulo curto, com conectores flexíveis.
  * Em telas < 1280px só a etapa ativa mostra o rótulo de texto.
  */
-export const WizardStepper: React.FC<WizardStepperProps> = ({
+export const WizardStepper: React.FC<WizardStepperProps> = React.memo(function WizardStepper({
   steps,
   current,
   canSelect,
   onSelect,
   className = '',
-}) => {
+}) {
   return (
     <nav
       aria-label="Etapas de criação"
@@ -61,7 +61,7 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
               onClick={() => onSelect(s.id)}
               aria-current={active ? 'step' : undefined}
               aria-label={`Etapa ${number}: ${s.title}`}
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 ${
+              className={`epi-touch inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d99b38]/50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 ${
                 active
                   ? 'bg-[#d99b38]/10 px-1.5 py-1.5 sm:px-2.5'
                   : 'px-1 py-1.5 hover:bg-white/[0.05]'
@@ -95,4 +95,4 @@ export const WizardStepper: React.FC<WizardStepperProps> = ({
       })}
     </nav>
   );
-};
+});

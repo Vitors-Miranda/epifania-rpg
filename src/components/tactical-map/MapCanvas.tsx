@@ -242,6 +242,78 @@ function drawFogStrokeOnContext(
   ctx.restore();
 }
 
+/**
+ * Barras sutis acima do token: Vida (carmim fosco) e Estresse (ambar quente).
+ * Desenhadas em coordenadas de mundo, sem rotacao e sem brilho neon.
+ * Ficam na mesma camada dos tokens, abaixo da Fog of War.
+ */
+function drawTokenVitalsBars(
+  ctx: CanvasRenderingContext2D,
+  token: MapToken,
+  tx: number,
+  ty: number,
+  sizePx: number
+) {
+  const lc = token.linkedCharacter;
+  if (!lc) return;
+  const hpCurrent = lc.hpCurrent;
+  const hpMax = lc.hpMax;
+  const stressCurrent = lc.stressCurrent;
+  const stressMax = lc.stressMax;
+  if (
+    typeof hpCurrent !== 'number' ||
+    typeof hpMax !== 'number' ||
+    typeof stressCurrent !== 'number' ||
+    typeof stressMax !== 'number' ||
+    hpMax <= 0 ||
+    stressMax <= 0
+  ) {
+    return;
+  }
+  // A largura acompanha exatamente o grid ocupado (1x1, 2x2 ou 3x3) e fica
+  // centralizada sobre a area do token.
+  const barW = Math.max(8, sizePx);
+  const barH = Math.max(5, Math.min(8, sizePx * 0.09));
+  const gap = Math.max(2, Math.min(3, barH * 0.45));
+  const topY = ty - Math.max(6, sizePx * 0.1) - (barH * 2 + gap);
+  const barX = tx + (sizePx - barW) / 2;
+
+  const drawBar = (y: number, ratio: number, fill: string) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = 'rgba(8,12,10,0.94)';
+    ctx.beginPath();
+    ctx.roundRect(barX, y, barW, barH, barH / 2);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(229,193,108,0.78)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(barX, y, barW, barH, barH / 2);
+    ctx.stroke();
+    const clamped = Math.min(1, Math.max(0, ratio));
+    if (clamped > 0) {
+      const fillW = Math.min(barW, Math.max(barH, barW * clamped));
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(barX, y, fillW, barH, barH / 2);
+      ctx.fill();
+    } else {
+      // Vazio: marca mínima legível para indicar a barra de Estresse em 0.
+      ctx.fillStyle = 'rgba(229,193,108,0.55)';
+      ctx.beginPath();
+      ctx.arc(barX + barH / 2, y + barH / 2, Math.max(1, barH * 0.22), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  drawBar(topY, hpCurrent / hpMax, '#c04545');
+  drawBar(topY + barH + gap, stressCurrent / stressMax, '#e2a53a');
+}
+
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   engine,
   isReadOnly = false,
@@ -690,6 +762,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         ctx.fill();
       }
       ctx.restore();
+
+      // Barras de Vida e Estresse do personagem vinculado (acima do retrato,
+      // centralizadas e sem rotacao). Na pre-visualizacao como jogador,
+      // respeitam showVitalsToPlayers.
+      if (
+        token.linkedCharacter &&
+        (!isReadOnly || token.showVitalsToPlayers !== false)
+      ) {
+        drawTokenVitalsBars(ctx, token, tx, ty, sizePx);
+      }
     }
 
     // CAMADA 5A: DESENHOS LIVRES (acima dos tokens, quando alternado)
@@ -1425,7 +1507,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         state.tokens.length === 0 &&
         state.textAnnotations.length === 0 &&
         state.freehandStrokes.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div
+            className={`pointer-events-none absolute inset-0 flex items-center justify-center ${
+              isReadOnly ? 'pl-4 pr-24 lg:pr-6' : 'p-4'
+            }`}
+          >
             <div className="max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/80 px-6 py-5 text-center text-zinc-300 shadow-2xl backdrop-blur-sm">
               <UploadCloud className="mx-auto mb-2.5 h-8 w-8 text-amber-400" />
               <h3 className="text-sm font-semibold text-white">

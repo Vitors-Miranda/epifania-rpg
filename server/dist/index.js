@@ -146,11 +146,9 @@ app.post('/api/admin/logout', (req, res) => {
     res.json({ isMaster: false });
 });
 app.get('/api/admin/me', (req, res) => {
-    if (!isAdminRequest(req)) {
-        res.status(401).json({ isMaster: false });
-        return;
-    }
-    res.json({ isMaster: true });
+    // Responde 200 com isMaster false quando nao ha sessao de Mestre; evita
+    // erro 401 no console do navegador durante o carregamento publico.
+    res.json({ isMaster: isAdminRequest(req) });
 });
 // ============================================================================
 // SSE BROADCASTER PARA SINCRONIZAÇÃO EM TEMPO REAL POR CAMPANHA
@@ -170,6 +168,12 @@ function broadcastCampaignEvent(campaignId, event, data) {
         }
     }
 }
+/** Emite um evento para todas as campanhas conectadas (a arvore e global). */
+function broadcastAllCampaignStreams(event, data) {
+    for (const campaignId of campaignStreams.keys()) {
+        broadcastCampaignEvent(campaignId, event, data);
+    }
+}
 function getSessionId(req) {
     // Token persistente do cliente (localStorage); x-session-id segue aceito por compatibilidade
     const headerVal = req.header('x-session-token') ?? req.header('x-session-id');
@@ -181,6 +185,69 @@ function getSessionId(req) {
         return queryVal.trim();
     }
     return null;
+}
+const evidenceRooms = new Map();
+function getEvidenceRoom(campaignId) {
+    let room = evidenceRooms.get(campaignId);
+    if (!room) {
+        room = new Set();
+        evidenceRooms.set(campaignId, room);
+    }
+    return room;
+}
+function writeEvidenceEvent(res, event, data) {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+/**
+ * Envia um evento da sala de evidências apenas para quem pode vê-lo.
+ * `toMasters`/`toPlayers` são opcionais: se o papel não tiver payload, o
+ * cliente não recebe nada (usado para pistas ocultas e notas exclusivas).
+ */
+function broadcastEvidenceEvent(campaignId, event, options) {
+    const room = evidenceRooms.get(campaignId);
+    if (!room || room.size === 0)
+        return;
+    for (const client of Array.from(room)) {
+        if (options.excludeClientId && client.clientId === options.excludeClientId) {
+            continue;
+        }
+        const hasPayload = client.master
+            ? 'toMasters' in options
+            : 'toPlayers' in options;
+        if (!hasPayload)
+            continue;
+        const payload = client.master ? options.toMasters : options.toPlayers;
+        try {
+            writeEvidenceEvent(client.res, event, payload);
+        }
+        catch {
+            room.delete(client);
+        }
+    }
+}
+function broadcastEvidencePresence(campaignId) {
+    const room = evidenceRooms.get(campaignId);
+    if (!room || room.size === 0)
+        return;
+    const seen = new Map();
+    for (const client of room) {
+        if (!seen.has(client.clientId)) {
+            seen.set(client.clientId, {
+                clientId: client.clientId,
+                name: client.name,
+                role: client.master ? 'master' : 'player',
+            });
+        }
+    }
+    const viewers = Array.from(seen.values());
+    for (const client of Array.from(room)) {
+        try {
+            writeEvidenceEvent(client.res, 'evidence:presence', { viewers });
+        }
+        catch {
+            room.delete(client);
+        }
+    }
 }
 function getCampaignIdHeader(req) {
     const headerVal = req.header('x-campaign-id');
@@ -222,7 +289,11 @@ function hashGmToken(token) {
 }
 function getGmToken(req) {
     const raw = req.header('x-gm-token');
-    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+    if (typeof raw === 'string' && raw.trim())
+        return raw.trim();
+    // EventSource (SSE) não envia cabeçalhos personalizados: aceita gmToken na query.
+    const queryVal = req.query.gmToken;
+    return typeof queryVal === 'string' && queryVal.trim() ? queryVal.trim() : null;
 }
 function hasValidGmToken(campaign, req) {
     const raw = getGmToken(req);
@@ -237,6 +308,9 @@ function getClientId(req) {
     const raw = req.header('x-client-id');
     if (typeof raw === 'string' && raw.trim())
         return raw.trim();
+    const queryVal = req.query.clientId;
+    if (typeof queryVal === 'string' && queryVal.trim())
+        return queryVal.trim();
     return getSessionId(req);
 }
 /** Mestre autenticado: por gm_token válido ou por membro MASTER da sessão. */
@@ -459,6 +533,7 @@ function formatCampaignResponse(campaign, sessionId) {
         myMembership,
         masterCount: members.filter((m) => m.role === 'MASTER').length,
         playerCount: members.filter((m) => m.role === 'PLAYER').length,
+        playersCanEditEvidenceBoard: campaign.playersCanEditEvidenceBoard,
     };
 }
 function generateCampaignCode() {
@@ -529,6 +604,8 @@ function formatCharacterResponse(char) {
     }));
     return {
         id: char.id,
+        status: char.status === 'draft' ? 'draft' : 'complete',
+        skillPoints: char.skillPoints ?? 0,
         identity: {
             firstName: char.firstName,
             lastName: char.lastName,
@@ -575,8 +652,8 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/catalog', async (_req, res) => {
     try {
         const [items, abilities] = await Promise.all([
-            prisma.catalogItem.findMany({ orderBy: [{ isCustom: 'asc' }, { name: 'asc' }] }),
-            prisma.catalogAbility.findMany({ orderBy: [{ isCustom: 'asc' }, { name: 'asc' }] }),
+            prisma.catalogItem.findMany({ where: { isCustom: false }, orderBy: [{ name: 'asc' }] }),
+            prisma.catalogAbility.findMany({ where: { isCustom: false }, orderBy: [{ name: 'asc' }] }),
         ]);
         res.json({
             items: items.map(formatCatalogItemResponse),
@@ -597,6 +674,237 @@ app.get('/api/catalog', async (_req, res) => {
     catch (error) {
         console.error('Erro ao buscar catálogo:', error);
         res.status(500).json({ error: 'Falha ao carregar catálogo do banco.' });
+    }
+});
+function formatGiftResponse(g) {
+    return {
+        id: g.id,
+        name: g.name,
+        category: g.category === 'dom' ? 'dom' : 'especialidade',
+        discipline: g.discipline ?? undefined,
+        costLabel: g.costLabel ?? undefined,
+        minCost: g.minCost,
+        maxCost: g.maxCost,
+        maxStacks: g.maxStacks,
+        slotCost: g.slotCost,
+        description: g.description,
+        isActive: g.isActive,
+    };
+}
+// Catalogo global 24/7 (mesmo formato do Worker).
+app.get('/api/catalog/gifts', async (_req, res) => {
+    try {
+        let gifts = await prisma.catalogGift.findMany({
+            where: { isActive: true },
+            orderBy: [{ category: 'asc' }, { name: 'asc' }],
+        });
+        if (gifts.length === 0) {
+            const legacy = await prisma.catalogAbility.findMany({
+                where: { isCustom: false },
+                orderBy: { name: 'asc' },
+            });
+            const mapped = legacy.map((g) => formatGiftResponse({
+                id: g.id,
+                name: g.name,
+                category: g.category,
+                discipline: g.discipline,
+                costLabel: g.costLabel,
+                minCost: g.minCost,
+                maxCost: g.maxCost,
+                maxStacks: g.maxStacks,
+                slotCost: 1,
+                description: g.description,
+                isActive: true,
+            }));
+            res.json({ gifts: mapped, abilities: mapped, unavailable: false });
+            return;
+        }
+        const mapped = gifts.map(formatGiftResponse);
+        res.json({ gifts: mapped, abilities: mapped, unavailable: false });
+    }
+    catch {
+        res.json({ gifts: [], abilities: [], unavailable: true });
+    }
+});
+app.get('/api/catalog/equipment', async (_req, res) => {
+    try {
+        let items = await prisma.catalogEquipment.findMany({
+            where: { isActive: true },
+            orderBy: [{ category: 'asc' }, { name: 'asc' }],
+        });
+        if (items.length === 0) {
+            const legacy = await prisma.catalogItem.findMany({
+                where: { isCustom: false },
+                orderBy: { name: 'asc' },
+            });
+            const mapped = legacy.map((i) => ({
+                ...formatCatalogItemResponse(i),
+                isActive: true,
+            }));
+            res.json({ items: mapped, unavailable: false });
+            return;
+        }
+        res.json({
+            items: items.map((i) => ({
+                id: i.id,
+                name: i.name,
+                category: i.category,
+                price: i.price,
+                weight: i.weight,
+                description: i.description,
+                summary: i.summary,
+                stats: {
+                    bonus: i.bonus ?? undefined,
+                    damage: i.damage ?? undefined,
+                    range: i.range ?? undefined,
+                    armor: i.armor ?? undefined,
+                },
+                imageUrl: i.imageUrl ?? undefined,
+                isActive: i.isActive,
+            })),
+            unavailable: false,
+        });
+    }
+    catch {
+        res.json({ items: [], unavailable: true });
+    }
+});
+const giftBodyToData = (body) => ({
+    name: String(body.name || '').trim(),
+    category: body.category === 'dom' ? 'dom' : 'especialidade',
+    discipline: body.discipline ? String(body.discipline) : null,
+    costLabel: body.costLabel ? String(body.costLabel) : null,
+    minCost: Math.max(0, Math.round(Number(body.minCost) || 0)),
+    maxCost: Math.max(0, Math.round(Number(body.maxCost) || 0)),
+    maxStacks: Math.max(1, Math.round(Number(body.maxStacks) || 1)),
+    slotCost: Math.max(1, Math.round(Number(body.slotCost) || 1)),
+    description: String(body.description || ''),
+});
+const equipmentBodyToData = (body) => {
+    const stats = (body.stats ?? {});
+    return {
+        name: String(body.name || '').trim(),
+        category: String(body.category || 'Investigação e Sobrevivência'),
+        price: Math.max(0, Math.round(Number(body.price) || 0)),
+        weight: Math.max(0, Number(body.weight) || 0),
+        description: String(body.description || ''),
+        summary: String(body.summary || ''),
+        bonus: stats.bonus ? String(stats.bonus) : (body.bonus ? String(body.bonus) : null),
+        damage: stats.damage ? String(stats.damage) : (body.damage ? String(body.damage) : null),
+        range: stats.range ? String(stats.range) : (body.range ? String(body.range) : null),
+        armor: stats.armor ? String(stats.armor) : (body.armor ? String(body.armor) : null),
+        imageUrl: body.imageUrl ? String(body.imageUrl) : null,
+    };
+};
+app.post('/api/catalog/gifts', requireMaster, async (req, res) => {
+    try {
+        const data = giftBodyToData(req.body ?? {});
+        if (!data.name) {
+            res.status(400).json({ error: 'Informe o nome do dom ou especialidade.' });
+            return;
+        }
+        const created = await prisma.catalogGift.create({
+            data: {
+                id: req.body?.id ? String(req.body.id) : `gift-${Date.now()}`,
+                ...data,
+            },
+        });
+        res.status(201).json(formatGiftResponse(created));
+    }
+    catch {
+        res.status(500).json({ error: 'Falha ao criar dom no catálogo.' });
+    }
+});
+app.patch('/api/catalog/gifts/:id', requireMaster, async (req, res) => {
+    try {
+        const data = giftBodyToData(req.body ?? {});
+        const patch = { ...data };
+        if (!data.name)
+            delete patch.name;
+        if (req.body?.isActive !== undefined)
+            patch.isActive = Boolean(req.body.isActive);
+        const updated = await prisma.catalogGift.update({
+            where: { id: String(req.params.id) },
+            data: patch,
+        });
+        res.json(formatGiftResponse(updated));
+    }
+    catch {
+        res.status(404).json({ error: 'Dom não encontrado no catálogo.' });
+    }
+});
+app.delete('/api/catalog/gifts/:id', requireMaster, async (req, res) => {
+    try {
+        const updated = await prisma.catalogGift.update({
+            where: { id: String(req.params.id) },
+            data: { isActive: false },
+        });
+        res.json({ ok: true, id: updated.id, isActive: false });
+    }
+    catch {
+        res.status(404).json({ error: 'Dom não encontrado no catálogo.' });
+    }
+});
+app.post('/api/catalog/equipment', requireMaster, async (req, res) => {
+    try {
+        const data = equipmentBodyToData(req.body ?? {});
+        if (!data.name) {
+            res.status(400).json({ error: 'Informe o nome do item.' });
+            return;
+        }
+        const created = await prisma.catalogEquipment.create({
+            data: {
+                id: req.body?.id ? String(req.body.id) : `eq-${Date.now()}`,
+                ...data,
+                summary: data.summary || data.category,
+            },
+        });
+        res.status(201).json({ ...created, stats: {
+                bonus: created.bonus ?? undefined,
+                damage: created.damage ?? undefined,
+                range: created.range ?? undefined,
+                armor: created.armor ?? undefined,
+            } });
+    }
+    catch {
+        res.status(500).json({ error: 'Falha ao criar item no catálogo.' });
+    }
+});
+app.patch('/api/catalog/equipment/:id', requireMaster, async (req, res) => {
+    try {
+        const data = equipmentBodyToData(req.body ?? {});
+        const patch = { ...data };
+        if (!data.name)
+            delete patch.name;
+        if (req.body?.summary === undefined)
+            delete patch.summary;
+        if (req.body?.isActive !== undefined)
+            patch.isActive = Boolean(req.body.isActive);
+        const updated = await prisma.catalogEquipment.update({
+            where: { id: String(req.params.id) },
+            data: patch,
+        });
+        res.json({ ...updated, stats: {
+                bonus: updated.bonus ?? undefined,
+                damage: updated.damage ?? undefined,
+                range: updated.range ?? undefined,
+                armor: updated.armor ?? undefined,
+            } });
+    }
+    catch {
+        res.status(404).json({ error: 'Item não encontrado no catálogo.' });
+    }
+});
+app.delete('/api/catalog/equipment/:id', requireMaster, async (req, res) => {
+    try {
+        const updated = await prisma.catalogEquipment.update({
+            where: { id: String(req.params.id) },
+            data: { isActive: false },
+        });
+        res.json({ ok: true, id: updated.id, isActive: false });
+    }
+    catch {
+        res.status(404).json({ error: 'Item não encontrado no catálogo.' });
     }
 });
 app.post('/api/catalog/items', async (req, res) => {
@@ -670,6 +978,21 @@ app.get('/api/characters', async (req, res) => {
             ? req.query.campaignId.trim()
             : null;
         const sessionId = getSessionId(req);
+        const wantsDrafts = req.query.status === 'draft';
+        if (wantsDrafts) {
+            if (!sessionId) {
+                res.json([]);
+                return;
+            }
+            const drafts = await prisma.character.findMany({
+                where: { status: 'draft', ownerSessionId: sessionId },
+                include: CHARACTER_INCLUDE,
+                orderBy: { updatedAt: 'desc' },
+            });
+            res.json(drafts.map(formatCharacterResponse));
+            return;
+        }
+        const notDraft = { status: { not: 'draft' } };
         if (campaignId) {
             const members = await prisma.campaignMember.findMany({
                 where: { campaignId },
@@ -691,13 +1014,18 @@ app.get('/api/characters', async (req, res) => {
                 const chars = await prisma.character.findMany({
                     where: linkedIds.length > 0
                         ? {
-                            OR: [
-                                { id: { in: linkedIds } },
-                                { ownerSessionId: sessionId },
-                                { ownerSessionId: null },
+                            AND: [
+                                notDraft,
+                                {
+                                    OR: [
+                                        { id: { in: linkedIds } },
+                                        { ownerSessionId: sessionId },
+                                        { ownerSessionId: null },
+                                    ],
+                                },
                             ],
                         }
-                        : undefined,
+                        : notDraft,
                     include: CHARACTER_INCLUDE,
                     orderBy: { updatedAt: 'desc' },
                 });
@@ -707,10 +1035,15 @@ app.get('/api/characters', async (req, res) => {
             if (requester?.role === CampaignRole.PLAYER && sessionId) {
                 const chars = await prisma.character.findMany({
                     where: {
-                        OR: [
-                            ...(requester.characterId ? [{ id: requester.characterId }] : []),
-                            { ownerSessionId: sessionId },
-                            { ownerSessionId: null },
+                        AND: [
+                            notDraft,
+                            {
+                                OR: [
+                                    ...(requester.characterId ? [{ id: requester.characterId }] : []),
+                                    { ownerSessionId: sessionId },
+                                    { ownerSessionId: null },
+                                ],
+                            },
                         ],
                     },
                     include: CHARACTER_INCLUDE,
@@ -721,6 +1054,7 @@ app.get('/api/characters', async (req, res) => {
             }
         }
         const chars = await prisma.character.findMany({
+            where: notDraft,
             include: CHARACTER_INCLUDE,
             orderBy: { updatedAt: 'desc' },
         });
@@ -781,6 +1115,55 @@ app.post('/api/characters/:id/claim', async (req, res) => {
         res.status(500).json({ error: 'Falha ao selecionar agente.' });
     }
 });
+/** Garante que itens personalizados existam antes do vinculo em character_items. */
+async function ensureCustomPayloadItems(tx, payload) {
+    for (const item of payload.customEquipment || []) {
+        const id = String(item.id || '');
+        if (!id)
+            continue;
+        const stats = item.stats || {};
+        await tx.catalogItem.upsert({
+            where: { id },
+            create: {
+                id,
+                name: item.name || 'Item Personalizado',
+                category: item.category || 'Investigação e Sobrevivência',
+                price: Math.max(0, Math.round(Number(item.price) || 0)),
+                weight: Math.max(0, Number(item.weight) || 0),
+                description: item.description || '',
+                summary: item.summary || item.category || '',
+                bonus: stats.bonus ?? null,
+                damage: stats.damage ?? null,
+                range: stats.range ?? null,
+                armor: stats.armor ?? null,
+                imageUrl: item.imageUrl ?? null,
+                isCustom: true,
+            },
+            update: {},
+        });
+    }
+    for (const talent of payload.talents || []) {
+        const id = String(talent.catalogId || '');
+        if (!id)
+            continue;
+        await tx.catalogAbility.upsert({
+            where: { id },
+            create: {
+                id,
+                name: talent.name || 'Talento Personalizado',
+                category: talent.category === 'dom' ? 'dom' : 'especialidade',
+                discipline: talent.discipline ?? null,
+                costLabel: talent.costLabel ?? null,
+                minCost: Math.max(0, Math.round(Number(talent.minCost) || 0)),
+                maxCost: Math.max(0, Math.round(Number(talent.maxCost) || 0)),
+                maxStacks: 1,
+                description: talent.description || '',
+                isCustom: true,
+            },
+            update: {},
+        });
+    }
+}
 function safeParseEquipped(json) {
     try {
         const parsed = JSON.parse(json || '{}');
@@ -828,13 +1211,17 @@ app.post('/api/characters', async (req, res) => {
             res.status(401).json({ error: 'Sessão não identificada.' });
             return;
         }
-        const validationError = validateSheetRules(payload);
-        if (validationError) {
-            res.status(400).json({ error: validationError });
-            return;
+        const isDraft = payload.status === 'draft';
+        if (!isDraft) {
+            const validationError = validateSheetRules(payload);
+            if (validationError) {
+                res.status(400).json({ error: validationError });
+                return;
+            }
         }
         const { maxHealth, maxSanity } = computeDerivedCaps(payload.attributes);
         const created = await prisma.$transaction(async (tx) => {
+            await ensureCustomPayloadItems(tx, payload);
             // Garante que habilidades personalizadas existam em catalog_abilities
             const abilityEntries = [];
             for (const t of payload.talents || []) {
@@ -902,6 +1289,7 @@ app.post('/api/characters', async (req, res) => {
                     bigDream: payload.identity.bigDream || '',
                     equippedJson: serializeEquipped(payload.inventory),
                     ownerSessionId: sessionId ?? null,
+                    status: isDraft ? 'draft' : 'complete',
                     skills: { create: skillEntries },
                     items: { create: itemEntries },
                     abilities: { create: abilityEntries },
@@ -922,10 +1310,13 @@ const updateCharacterHandler = async (req, res) => {
         const sessionId = getSessionId(req);
         const campaignId = getCampaignIdHeader(req);
         const payload = req.body;
-        const validationError = validateSheetRules(payload);
-        if (validationError) {
-            res.status(400).json({ error: validationError });
-            return;
+        const isDraftPayload = payload.status === 'draft';
+        if (!isDraftPayload) {
+            const validationError = validateSheetRules(payload);
+            if (validationError) {
+                res.status(400).json({ error: validationError });
+                return;
+            }
         }
         const adminEdit = isAdminRequest(req);
         if (!adminEdit) {
@@ -971,6 +1362,7 @@ const updateCharacterHandler = async (req, res) => {
             const existing = await tx.character.findUnique({ where: { id } });
             if (!existing)
                 return null;
+            await ensureCustomPayloadItems(tx, payload);
             await tx.characterSkill.deleteMany({ where: { characterId: id } });
             await tx.characterItem.deleteMany({ where: { characterId: id } });
             await tx.characterAbility.deleteMany({ where: { characterId: id } });
@@ -1040,6 +1432,13 @@ const updateCharacterHandler = async (req, res) => {
                     darkSecretHidden: payload.identity.darkSecretHidden ?? true,
                     bigDream: payload.identity.bigDream ?? '',
                     equippedJson: serializeEquipped(payload.inventory),
+                    status: isDraftPayload
+                        ? 'draft'
+                        : payload.status === 'complete'
+                            ? 'complete'
+                            : existing.status === 'draft'
+                                ? 'draft'
+                                : 'complete',
                     skills: { create: skillEntries },
                     items: { create: itemEntries },
                     abilities: { create: abilityEntries },
@@ -1842,6 +2241,44 @@ app.get('/api/campaigns/:id/characters', async (req, res) => {
         res.status(500).json({ error: 'Falha ao listar personagens da campanha.' });
     }
 });
+// Lista leve de personagens da campanha para o seletor de tokens do Mestre.
+app.get('/api/campaigns/:id/characters/light', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        if (!isMaster) {
+            res.status(403).json({ error: 'Acesso restrito ao Mestre.' });
+            return;
+        }
+        const rows = await prisma.campaignCharacter.findMany({
+            where: { campaignId },
+            orderBy: [{ isNpc: 'asc' }, { firstName: 'asc' }, { lastName: 'asc' }],
+        });
+        res.json(rows.map((cc) => {
+            const summary = summaryFromCampaignCharacter(cc);
+            return {
+                id: summary.id,
+                characterId: cc.sourceCharacterId,
+                name: summary.name,
+                isNpc: summary.isNpc,
+                portraitUrl: cc.portraitUrl || '',
+                hpCurrent: summary.hpCurrent,
+                hpMax: summary.hpMax,
+                stressCurrent: summary.stressCurrent,
+                stressMax: summary.stressMax,
+            };
+        }));
+    }
+    catch (error) {
+        console.error('Erro ao listar personagens leves:', error);
+        res.status(500).json({ error: 'Falha ao listar personagens da campanha.' });
+    }
+});
 app.get('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
     try {
         const campaignId = req.params.id;
@@ -1981,6 +2418,14 @@ app.put('/api/campaigns/:id/characters/:instanceId', async (req, res) => {
         broadcastCampaignEvent(campaignId, 'characters_updated', {
             type: 'updated',
             campaignCharacterId: updated.id,
+        });
+        // Atualiza os tokens vinculados (barras de Vida e Estresse) sem F5.
+        const vitalsSummary = summaryFromCampaignCharacter(updated);
+        await emitVitalsForCampaignCharacter(campaignId, updated.id, updated.sourceCharacterId, {
+            hpCurrent: vitalsSummary.hpCurrent,
+            hpMax: vitalsSummary.hpMax,
+            stressCurrent: vitalsSummary.stressCurrent,
+            stressMax: vitalsSummary.stressMax,
         });
         res.json(formatted);
     }
@@ -2184,10 +2629,13 @@ function applyGrantToSnapshot(snapshot, type, payload, grantId) {
 }
 // Lista as pendências da campanha. Mestre vê tudo (para acompanhar); o jogador
 // recebe apenas as pendências do investigador vinculado ao seu assento.
+// Visitante ainda sem assento (pré-lobby) recebe 200 com lista vazia.
 app.get('/api/campaigns/:id/grants', async (req, res) => {
     try {
         const campaignId = req.params.id;
-        const access = await resolveCampaignAccess(campaignId, req);
+        const access = await resolveCampaignAccess(campaignId, req, {
+            allowNonMember: true,
+        });
         if (!access.ok) {
             res.status(access.status).json({ error: access.error });
             return;
@@ -3072,7 +3520,7 @@ function evidenceSingleUpload(req, res, next) {
         next();
     });
 }
-function formatEvidenceDocument(campaignId, doc) {
+function formatEvidenceDocument(campaignId, doc, fileUrlOverride) {
     return {
         id: doc.id,
         campaignId,
@@ -3085,12 +3533,42 @@ function formatEvidenceDocument(campaignId, doc) {
         textContent: doc.textContent,
         isRevealed: doc.isRevealed,
         hasFile: Boolean(doc.storagePath),
-        fileUrl: doc.storagePath && doc.kind !== 'TEXT'
-            ? `/api/campaigns/${campaignId}/evidence/files/${doc.id}`
-            : null,
+        fileUrl: fileUrlOverride !== undefined
+            ? fileUrlOverride
+            : doc.storagePath && doc.kind !== 'TEXT'
+                ? `/api/campaigns/${campaignId}/evidence/files/${doc.id}`
+                : null,
         createdAt: doc.createdAt.toISOString(),
         updatedAt: doc.updatedAt.toISOString(),
     };
+}
+/**
+ * URL de leitura do arquivo privado. Em R2 gera uma presigned GET nova (nunca
+ * gravada no banco, nunca enviada antes de isRevealed === true). Em modo
+ * local devolve a rota proxy autenticada.
+ */
+async function signedEvidenceFileUrl(campaignId, doc, sessionId) {
+    if (!doc.storagePath || doc.kind === EvidenceDocKind.TEXT)
+        return null;
+    if (STORAGE_DRIVER === 'r2') {
+        try {
+            const signed = await getPrivateSignedUrl('evidence', doc.storagePath, 900);
+            if (signed)
+                return signed;
+        }
+        catch {
+            // cai no proxy local
+        }
+    }
+    const suffix = sessionId
+        ? `?sessionToken=${encodeURIComponent(sessionId)}`
+        : '';
+    return `/api/campaigns/${campaignId}/evidence/files/${doc.id}${suffix}`;
+}
+/** Formata o documento com uma URL assinada/proxy recém-gerada. */
+async function formatEvidenceDocumentWithUrl(campaignId, doc, sessionId) {
+    const fileUrl = await signedEvidenceFileUrl(campaignId, doc, sessionId);
+    return formatEvidenceDocument(campaignId, doc, fileUrl);
 }
 function formatEvidenceNode(node) {
     return {
@@ -3105,9 +3583,11 @@ function formatEvidenceNode(node) {
         rotation: node.rotation,
         color: node.color,
         isLocked: node.isLocked,
+        isMasterOnly: node.isMasterOnly,
         zIndex: node.zIndex,
         createdByRole: node.createdByRole,
         createdBySessionId: node.createdBySessionId,
+        createdByName: node.createdByName,
         updatedAt: node.updatedAt.toISOString(),
     };
 }
@@ -3119,8 +3599,68 @@ function formatEvidenceEdge(edge) {
         targetNodeId: edge.targetNodeId,
         label: edge.label,
         color: edge.color,
+        isMasterOnly: edge.isMasterOnly,
+        createdByRole: edge.createdByRole,
+        createdBySessionId: edge.createdBySessionId,
+        createdByName: edge.createdByName,
         createdAt: edge.createdAt.toISOString(),
     };
+}
+/** Identidade do autor para etiqueta discreta de notas/fios. */
+async function resolveEvidenceIdentity(campaignId, access) {
+    if (isEvidenceMaster(access)) {
+        return { role: EvidenceCreatorRole.MASTER, name: 'Mestre' };
+    }
+    const member = access.member;
+    let name = member?.displayName?.trim() || 'Investigador';
+    if (member?.campaignCharacterId) {
+        const cc = await prisma.campaignCharacter.findFirst({
+            where: { id: member.campaignCharacterId, campaignId },
+            select: { firstName: true, lastName: true },
+        });
+        if (cc) {
+            const full = campaignCharacterFullName(cc);
+            if (full)
+                name = full;
+        }
+    }
+    return { role: EvidenceCreatorRole.PLAYER, name };
+}
+async function playersCanEditEvidenceBoard(campaignId) {
+    const campaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { playersCanEditEvidenceBoard: true },
+    });
+    return campaign?.playersCanEditEvidenceBoard ?? true;
+}
+/** Filtro Prisma: nó visível para jogadores (não exclusivo do Mestre e documento revelado). */
+const VISIBLE_NODE_WHERE = {
+    isMasterOnly: false,
+    OR: [
+        { kind: { not: EvidenceNodeKind.DOCUMENT } },
+        { document: { isRevealed: true } },
+    ],
+};
+function nodeVisibleToPlayers(node, docRevealed) {
+    if (node.isMasterOnly)
+        return false;
+    if (node.kind === EvidenceNodeKind.DOCUMENT) {
+        return node.documentId !== null && docRevealed;
+    }
+    return true;
+}
+async function nodeCanBeSeenByPlayers(node) {
+    if (node.isMasterOnly)
+        return false;
+    if (node.kind !== EvidenceNodeKind.DOCUMENT)
+        return true;
+    if (!node.documentId)
+        return false;
+    const doc = await prisma.evidenceDocument.findFirst({
+        where: { id: node.documentId, campaignId: node.campaignId },
+        select: { isRevealed: true },
+    });
+    return Boolean(doc?.isRevealed);
 }
 function isEvidenceMaster(access) {
     return access.gmOk || access.member?.role === CampaignRole.MASTER;
@@ -3143,6 +3683,8 @@ function safeEdgeColor(value, fallback = '#b83232') {
     return /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : fallback;
 }
 // Lista o quadro (documentos visíveis, cartões e fios).
+// Jogadores recebem o filtro já no where do Prisma: nunca documentos ocultos,
+// nós exclusivos do Mestre ou fios ligados a itens invisíveis.
 app.get('/api/campaigns/:id/evidence/board', async (req, res) => {
     try {
         const rawId = String(req.params.id);
@@ -3152,41 +3694,187 @@ app.get('/api/campaigns/:id/evidence/board', async (req, res) => {
             return;
         }
         const master = isEvidenceMaster(access);
-        const documents = await prisma.evidenceDocument.findMany({
-            where: { campaignId: rawId },
-            orderBy: { createdAt: 'asc' },
-        });
-        const visibleDocs = master
-            ? documents
-            : documents.filter((d) => d.isRevealed);
-        const visibleDocIds = new Set(visibleDocs.map((d) => d.id));
-        const allNodes = await prisma.evidenceNode.findMany({
-            where: { campaignId: rawId },
-            orderBy: [{ zIndex: 'asc' }, { updatedAt: 'asc' }],
-        });
-        const visibleNodes = master
-            ? allNodes
-            : allNodes.filter((n) => n.kind !== EvidenceNodeKind.DOCUMENT ||
-                (n.documentId !== null && visibleDocIds.has(n.documentId)));
-        const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
-        const allEdges = await prisma.evidenceEdge.findMany({
-            where: { campaignId: rawId },
-            orderBy: { createdAt: 'asc' },
-        });
-        const visibleEdges = master
-            ? allEdges
-            : allEdges.filter((e) => visibleNodeIds.has(e.sourceNodeId) &&
-                visibleNodeIds.has(e.targetNodeId));
+        const [documents, nodes, edges, canEdit] = await Promise.all([
+            prisma.evidenceDocument.findMany({
+                where: master
+                    ? { campaignId: rawId }
+                    : { campaignId: rawId, isRevealed: true },
+                orderBy: { createdAt: 'asc' },
+            }),
+            prisma.evidenceNode.findMany({
+                where: master
+                    ? { campaignId: rawId }
+                    : { campaignId: rawId, ...VISIBLE_NODE_WHERE },
+                orderBy: [{ zIndex: 'asc' }, { updatedAt: 'asc' }],
+            }),
+            prisma.evidenceEdge.findMany({
+                where: master
+                    ? { campaignId: rawId }
+                    : {
+                        campaignId: rawId,
+                        isMasterOnly: false,
+                        AND: [
+                            { sourceNode: VISIBLE_NODE_WHERE },
+                            { targetNode: VISIBLE_NODE_WHERE },
+                        ],
+                    },
+                orderBy: { createdAt: 'asc' },
+            }),
+            playersCanEditEvidenceBoard(rawId),
+        ]);
+        const formattedDocs = await Promise.all(documents.map((d) => formatEvidenceDocumentWithUrl(rawId, d, access.sessionId)));
         res.json({
             isMaster: master,
-            documents: visibleDocs.map((d) => formatEvidenceDocument(rawId, d)),
-            nodes: visibleNodes.map(formatEvidenceNode),
-            edges: visibleEdges.map(formatEvidenceEdge),
+            playersCanEditEvidenceBoard: master ? true : canEdit,
+            documents: formattedDocs,
+            nodes: nodes.map(formatEvidenceNode),
+            edges: edges.map(formatEvidenceEdge),
         });
     }
     catch (error) {
         console.error('Erro ao carregar quadro de evidências:', error);
         res.status(500).json({ error: 'Falha ao carregar o quadro de evidências.' });
+    }
+});
+// Sala SSE dedicada do quadro: presença leve + eventos filtrados por papel.
+app.get('/api/campaigns/:id/evidence/events', async (req, res) => {
+    const campaignId = String(req.params.id);
+    const access = await resolveCampaignAccess(campaignId, req);
+    if (!access.ok) {
+        res.status(access.status).json({ error: access.error });
+        return;
+    }
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    const master = isEvidenceMaster(access);
+    const identity = await resolveEvidenceIdentity(campaignId, access);
+    const clientId = (typeof req.query.clientId === 'string' && req.query.clientId.trim()) ||
+        getClientId(req) ||
+        access.sessionId ||
+        crypto.randomUUID();
+    const client = {
+        clientId,
+        sessionId: access.sessionId ?? null,
+        master,
+        name: identity.name,
+        res,
+    };
+    const room = getEvidenceRoom(campaignId);
+    room.add(client);
+    res.write(`event: connected\ndata: ${JSON.stringify({ campaignId, role: identity.role })}\n\n`);
+    broadcastEvidencePresence(campaignId);
+    const keepAlive = setInterval(() => {
+        try {
+            res.write(': ping\n\n');
+        }
+        catch {
+            clearInterval(keepAlive);
+        }
+    }, 25000);
+    req.on('close', () => {
+        clearInterval(keepAlive);
+        const current = evidenceRooms.get(campaignId);
+        current?.delete(client);
+        if (current && current.size === 0)
+            evidenceRooms.delete(campaignId);
+        broadcastEvidencePresence(campaignId);
+    });
+});
+// Arraste ao vivo (efêmero, sem gravar no banco): repassa só para quem pode ver o nó.
+app.post('/api/campaigns/:id/evidence/dragging', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const master = isEvidenceMaster(access);
+        const nodeId = typeof req.body?.nodeId === 'string' ? req.body.nodeId : '';
+        const x = Number(req.body?.x);
+        const y = Number(req.body?.y);
+        if (!nodeId || !Number.isFinite(x) || !Number.isFinite(y)) {
+            res.status(400).json({ error: 'Posição inválida.' });
+            return;
+        }
+        const node = await prisma.evidenceNode.findFirst({
+            where: { id: nodeId, campaignId },
+            include: { document: { select: { isRevealed: true } } },
+        });
+        if (!node) {
+            res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+            return;
+        }
+        const visibleToPlayers = nodeVisibleToPlayers(node, Boolean(node.document?.isRevealed));
+        if (!master) {
+            if (!visibleToPlayers) {
+                res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
+            if (node.isLocked) {
+                res.status(403).json({ error: 'Cartão travado pelo Mestre.' });
+                return;
+            }
+        }
+        const identity = await resolveEvidenceIdentity(campaignId, access);
+        const payload = {
+            nodeId,
+            x,
+            y,
+            actorName: identity.name,
+            actorRole: identity.role,
+        };
+        broadcastEvidenceEvent(campaignId, 'evidence:node-dragging', {
+            ...(visibleToPlayers ? { toPlayers: payload } : {}),
+            toMasters: payload,
+            excludeClientId: getClientId(req),
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error('Erro ao transmitir arraste de evidência:', error);
+        res.status(500).json({ error: 'Falha ao transmitir o arraste.' });
+    }
+});
+// Alternar se jogadores podem editar o quadro (pausa durante narração).
+app.patch('/api/campaigns/:id/evidence/settings', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        if (!isEvidenceMaster(access)) {
+            res.status(403).json({ error: 'Apenas o Mestre pode alterar as configurações do quadro.' });
+            return;
+        }
+        if (typeof req.body?.playersCanEditEvidenceBoard !== 'boolean') {
+            res.status(400).json({ error: 'Informe playersCanEditEvidenceBoard (true ou false).' });
+            return;
+        }
+        const canEdit = req.body.playersCanEditEvidenceBoard;
+        const updated = await prisma.campaign.update({
+            where: { id: campaignId },
+            data: { playersCanEditEvidenceBoard: canEdit },
+            select: { playersCanEditEvidenceBoard: true },
+        });
+        broadcastEvidenceEvent(campaignId, 'evidence:board-settings-updated', {
+            toMasters: updated,
+            toPlayers: updated,
+        });
+        res.json(updated);
+    }
+    catch (error) {
+        console.error('Erro ao atualizar configurações do quadro:', error);
+        res.status(500).json({ error: 'Falha ao atualizar as configurações do quadro.' });
     }
 });
 // Upload de documento (imagem/PDF) ou criação de carta em texto — só Mestre.
@@ -3270,16 +3958,19 @@ app.post('/api/campaigns/:id/evidence/documents', requireMaster, evidenceSingleU
                     color: 'parchment',
                     zIndex: count + 1,
                     createdByRole: EvidenceCreatorRole.MASTER,
+                    createdByName: 'Mestre',
                 },
             });
         }
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'document_created',
+        const formattedDoc = await formatEvidenceDocumentWithUrl(campaignId, doc, getSessionId(req));
+        const formattedNode = node ? formatEvidenceNode(node) : null;
+        const payload = { document: formattedDoc, node: formattedNode };
+        // Pistas ocultas nunca são transmitidas para jogadores.
+        broadcastEvidenceEvent(campaignId, 'evidence:document-created', {
+            toMasters: payload,
+            ...(isRevealed ? { toPlayers: payload } : {}),
         });
-        res.status(201).json({
-            document: formatEvidenceDocument(campaignId, doc),
-            node: node ? formatEvidenceNode(node) : null,
-        });
+        res.status(201).json(payload);
     }
     catch (error) {
         console.error('Erro ao criar documento de evidência:', error);
@@ -3327,10 +4018,47 @@ app.patch('/api/campaigns/:id/evidence/documents/:docId', requireMaster, async (
             where: { id: docId },
             data,
         });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'document_updated',
+        // Mantém o cartão do documento sincronizado com título/legenda oficiais.
+        await prisma.evidenceNode.updateMany({
+            where: { campaignId, documentId: docId },
+            data: { title: updated.title, content: updated.description },
         });
-        res.json({ document: formatEvidenceDocument(campaignId, updated) });
+        const nodes = await prisma.evidenceNode.findMany({
+            where: { campaignId, documentId: docId },
+            orderBy: [{ zIndex: 'asc' }, { updatedAt: 'asc' }],
+        });
+        const formattedNodes = nodes.map(formatEvidenceNode);
+        const formatted = await formatEvidenceDocumentWithUrl(campaignId, updated, getSessionId(req));
+        const wasRevealed = existing.isRevealed;
+        const nowRevealed = updated.isRevealed;
+        if (!wasRevealed && nowRevealed) {
+            // Gera a URL assinada nova somente neste momento e transmite à sala.
+            const playerNode = nodes[0] && !nodes[0].isMasterOnly ? formattedNodes[0] : null;
+            broadcastEvidenceEvent(campaignId, 'evidence:document-revealed', {
+                toMasters: { document: formatted, node: formattedNodes[0] ?? null },
+                toPlayers: { document: formatted, node: playerNode },
+            });
+        }
+        else if (wasRevealed && !nowRevealed) {
+            broadcastEvidenceEvent(campaignId, 'evidence:document-updated', {
+                toMasters: { document: formatted },
+            });
+            broadcastEvidenceEvent(campaignId, 'evidence:document-hidden', {
+                toPlayers: { documentId: docId },
+            });
+        }
+        else if (nowRevealed) {
+            broadcastEvidenceEvent(campaignId, 'evidence:document-updated', {
+                toMasters: { document: formatted },
+                toPlayers: { document: formatted },
+            });
+        }
+        else {
+            broadcastEvidenceEvent(campaignId, 'evidence:document-updated', {
+                toMasters: { document: formatted },
+            });
+        }
+        res.json({ document: formatted });
     }
     catch (error) {
         console.error('Erro ao atualizar documento:', error);
@@ -3351,8 +4079,9 @@ app.delete('/api/campaigns/:id/evidence/documents/:docId', requireMaster, async 
         }
         await prisma.evidenceDocument.delete({ where: { id: docId } });
         await removeStoredFile('evidence', existing.storagePath, EVIDENCE_DIR);
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'document_deleted',
+        broadcastEvidenceEvent(campaignId, 'evidence:document-deleted', {
+            toMasters: { documentId: docId },
+            toPlayers: { documentId: docId },
         });
         res.json({ ok: true });
     }
@@ -3425,8 +4154,22 @@ app.post('/api/campaigns/:id/evidence/nodes', async (req, res) => {
             return;
         }
         const kind = rawKind;
+        if (!master) {
+            if (kind !== EvidenceNodeKind.NOTE) {
+                res.status(403).json({
+                    error: 'Jogadores podem criar apenas notas de hipótese.',
+                });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
+        }
+        const identity = await resolveEvidenceIdentity(campaignId, access);
         let documentId = null;
         let title = String(req.body?.title ?? '').trim();
+        let docRevealed = true;
         if (kind === EvidenceNodeKind.DOCUMENT) {
             documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : null;
             if (!documentId) {
@@ -3444,6 +4187,7 @@ app.post('/api/campaigns/:id/evidence/nodes', async (req, res) => {
                 res.status(403).json({ error: 'Documento ainda não revelado aos jogadores.' });
                 return;
             }
+            docRevealed = doc.isRevealed;
             title = title || doc.title;
         }
         if (!title)
@@ -3469,18 +4213,22 @@ app.post('/api/campaigns/:id/evidence/nodes', async (req, res) => {
                 x,
                 y,
                 rotation,
-                color: safeEvidenceColor(req.body?.color, 'parchment'),
+                color: safeEvidenceColor(req.body?.color, kind === EvidenceNodeKind.NOTE && !master ? 'amber' : 'parchment'),
                 zIndex: (maxZ._max.zIndex ?? 0) + 1,
-                createdByRole: master
-                    ? EvidenceCreatorRole.MASTER
-                    : EvidenceCreatorRole.PLAYER,
+                isMasterOnly: master ? Boolean(req.body?.isMasterOnly) : false,
+                createdByRole: identity.role,
                 createdBySessionId: access.sessionId ?? null,
+                createdByName: identity.name,
             },
         });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'node_created',
+        const formatted = formatEvidenceNode(node);
+        const visibleToPlayers = nodeVisibleToPlayers(node, docRevealed);
+        broadcastEvidenceEvent(campaignId, 'evidence:node-created', {
+            toMasters: { node: formatted },
+            ...(visibleToPlayers ? { toPlayers: { node: formatted } } : {}),
+            excludeClientId: getClientId(req),
         });
-        res.status(201).json({ node: formatEvidenceNode(node) });
+        res.status(201).json({ node: formatted });
     }
     catch (error) {
         console.error('Erro ao criar cartão de evidência:', error);
@@ -3506,30 +4254,39 @@ app.patch('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
             return;
         }
         const body = req.body ?? {};
+        const keys = Object.keys(body);
+        const positionOnly = keys.length > 0 &&
+            keys.every((k) => ['x', 'y', 'rotation', 'zIndex'].includes(k));
         const touchesLock = 'isLocked' in body;
+        const touchesMasterOnly = 'isMasterOnly' in body;
         const touchesContent = 'title' in body || 'content' in body || 'color' in body;
+        const docRevealed = await nodeCanBeSeenByPlayers(node);
+        const visibleBefore = nodeVisibleToPlayers(node, docRevealed);
         if (!master) {
-            if (node.kind === EvidenceNodeKind.DOCUMENT && node.documentId) {
-                const doc = await prisma.evidenceDocument.findFirst({
-                    where: { id: node.documentId, campaignId },
-                    select: { isRevealed: true },
+            if (!visibleBefore) {
+                res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
+            if (touchesLock || touchesMasterOnly) {
+                res.status(403).json({
+                    error: 'Apenas o Mestre pode alterar trava ou visibilidade de cartões.',
                 });
-                if (!doc?.isRevealed) {
-                    res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
-                    return;
-                }
+                return;
             }
             if (node.isLocked) {
                 res.status(403).json({ error: 'Cartão travado pelo Mestre.' });
                 return;
             }
-            if (touchesLock) {
-                res.status(403).json({ error: 'Apenas o Mestre pode travar cartões.' });
-                return;
-            }
-            if (node.kind === EvidenceNodeKind.DOCUMENT && touchesContent) {
+            // Jogador move qualquer nó visível destravado, mas só edita notas de jogador.
+            const canEditNote = node.kind === EvidenceNodeKind.NOTE &&
+                node.createdByRole === EvidenceCreatorRole.PLAYER;
+            if (touchesContent && !canEditNote) {
                 res.status(403).json({
-                    error: 'Documentos oficiais só podem ser movidos pelos jogadores.',
+                    error: 'Pistas oficiais só podem ser editadas pelo Mestre.',
                 });
                 return;
             }
@@ -3546,11 +4303,10 @@ app.patch('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
         }
         if (master && touchesLock)
             data.isLocked = Boolean(body.isLocked);
+        if (master && touchesMasterOnly)
+            data.isMasterOnly = Boolean(body.isMasterOnly);
         if (master || node.kind !== EvidenceNodeKind.DOCUMENT) {
-            if (master && typeof body.color === 'string') {
-                data.color = safeEvidenceColor(body.color, node.color);
-            }
-            else if (!master && typeof body.color === 'string') {
+            if (typeof body.color === 'string') {
                 data.color = safeEvidenceColor(body.color, node.color);
             }
             if (node.kind !== EvidenceNodeKind.DOCUMENT) {
@@ -3565,10 +4321,32 @@ app.patch('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
             where: { id: nodeId },
             data,
         });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'node_updated',
-        });
-        res.json({ node: formatEvidenceNode(updated) });
+        const formatted = formatEvidenceNode(updated);
+        const visibleAfter = nodeVisibleToPlayers(updated, docRevealed);
+        const excludeClientId = getClientId(req);
+        const eventName = positionOnly
+            ? 'evidence:node-moved'
+            : 'evidence:node-updated';
+        if (visibleAfter) {
+            broadcastEvidenceEvent(campaignId, eventName, {
+                toMasters: { node: formatted },
+                toPlayers: { node: formatted },
+                excludeClientId,
+            });
+        }
+        else {
+            broadcastEvidenceEvent(campaignId, eventName, {
+                toMasters: { node: formatted },
+                excludeClientId,
+            });
+            if (visibleBefore) {
+                broadcastEvidenceEvent(campaignId, 'evidence:node-hidden', {
+                    toPlayers: { nodeId },
+                    excludeClientId,
+                });
+            }
+        }
+        res.json({ node: formatted });
     }
     catch (error) {
         console.error('Erro ao atualizar cartão de evidência:', error);
@@ -3594,27 +4372,31 @@ app.delete('/api/campaigns/:id/evidence/nodes/:nodeId', async (req, res) => {
             return;
         }
         if (!master) {
-            if (node.kind === EvidenceNodeKind.DOCUMENT) {
-                res
-                    .status(403)
-                    .json({ error: 'Apenas o Mestre remove documentos do quadro.' });
+            if (!(await nodeCanBeSeenByPlayers(node))) {
+                res.status(404).json({ error: 'Cartão não encontrado no quadro.' });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
+            if (node.kind !== EvidenceNodeKind.NOTE ||
+                node.createdByRole !== EvidenceCreatorRole.PLAYER) {
+                res.status(403).json({
+                    error: 'Apenas o Mestre remove pistas oficiais do quadro.',
+                });
                 return;
             }
             if (node.isLocked) {
                 res.status(403).json({ error: 'Cartão travado pelo Mestre.' });
                 return;
             }
-            if (!access.sessionId ||
-                node.createdBySessionId !== access.sessionId) {
-                res
-                    .status(403)
-                    .json({ error: 'Só é possível remover cartões criados por você.' });
-                return;
-            }
         }
         await prisma.evidenceNode.delete({ where: { id: nodeId } });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'node_deleted',
+        broadcastEvidenceEvent(campaignId, 'evidence:node-deleted', {
+            toMasters: { nodeId },
+            toPlayers: { nodeId },
+            excludeClientId: getClientId(req),
         });
         res.json({ ok: true });
     }
@@ -3639,6 +4421,10 @@ app.post('/api/campaigns/:id/evidence/edges', async (req, res) => {
             res.status(400).json({ error: 'Ligue dois cartões diferentes.' });
             return;
         }
+        if (!master && !(await playersCanEditEvidenceBoard(campaignId))) {
+            res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+            return;
+        }
         const nodes = await prisma.evidenceNode.findMany({
             where: { id: { in: [sourceNodeId, targetNodeId] }, campaignId },
             include: { document: { select: { isRevealed: true } } },
@@ -3647,11 +4433,12 @@ app.post('/api/campaigns/:id/evidence/edges', async (req, res) => {
             res.status(404).json({ error: 'Cartão de origem ou destino não encontrado.' });
             return;
         }
-        if (!master &&
-            nodes.some((n) => n.kind === EvidenceNodeKind.DOCUMENT && !n.document?.isRevealed)) {
-            res.status(403).json({ error: 'Documento ainda não revelado aos jogadores.' });
+        const nodesVisible = nodes.every((n) => nodeVisibleToPlayers(n, Boolean(n.document?.isRevealed)));
+        if (!master && !nodesVisible) {
+            res.status(403).json({ error: 'Cartão indisponível para jogadores.' });
             return;
         }
+        const identity = await resolveEvidenceIdentity(campaignId, access);
         const edge = await prisma.evidenceEdge.create({
             data: {
                 campaignId,
@@ -3661,12 +4448,19 @@ app.post('/api/campaigns/:id/evidence/edges', async (req, res) => {
                     ? req.body.label.trim().slice(0, 120)
                     : null,
                 color: safeEdgeColor(req.body?.color),
+                isMasterOnly: false,
+                createdByRole: identity.role,
+                createdBySessionId: access.sessionId ?? null,
+                createdByName: identity.name,
             },
         });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'edge_created',
+        const formatted = formatEvidenceEdge(edge);
+        broadcastEvidenceEvent(campaignId, 'evidence:edge-created', {
+            toMasters: { edge: formatted },
+            ...(nodesVisible ? { toPlayers: { edge: formatted } } : {}),
+            excludeClientId: getClientId(req),
         });
-        res.status(201).json({ edge: formatEvidenceEdge(edge) });
+        res.status(201).json({ edge: formatted });
     }
     catch (error) {
         console.error('Erro ao criar fio de evidência:', error);
@@ -3682,12 +4476,30 @@ app.patch('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
             res.status(access.status).json({ error: access.error });
             return;
         }
+        const master = isEvidenceMaster(access);
         const edge = await prisma.evidenceEdge.findFirst({
             where: { id: edgeId, campaignId },
         });
         if (!edge) {
             res.status(404).json({ error: 'Fio não encontrado.' });
             return;
+        }
+        const edgeNodes = await prisma.evidenceNode.findMany({
+            where: { id: { in: [edge.sourceNodeId, edge.targetNodeId] }, campaignId },
+            include: { document: { select: { isRevealed: true } } },
+        });
+        const edgeVisible = !edge.isMasterOnly &&
+            edgeNodes.length === 2 &&
+            edgeNodes.every((n) => nodeVisibleToPlayers(n, Boolean(n.document?.isRevealed)));
+        if (!master) {
+            if (!edgeVisible) {
+                res.status(404).json({ error: 'Fio não encontrado.' });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
         }
         const data = {};
         if (typeof req.body?.label === 'string') {
@@ -3700,10 +4512,13 @@ app.patch('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
             where: { id: edgeId },
             data,
         });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'edge_updated',
+        const formatted = formatEvidenceEdge(updated);
+        broadcastEvidenceEvent(campaignId, 'evidence:edge-updated', {
+            toMasters: { edge: formatted },
+            ...(edgeVisible ? { toPlayers: { edge: formatted } } : {}),
+            excludeClientId: getClientId(req),
         });
-        res.json({ edge: formatEvidenceEdge(updated) });
+        res.json({ edge: formatted });
     }
     catch (error) {
         console.error('Erro ao atualizar fio de evidência:', error);
@@ -3719,6 +4534,7 @@ app.delete('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
             res.status(access.status).json({ error: access.error });
             return;
         }
+        const master = isEvidenceMaster(access);
         const edge = await prisma.evidenceEdge.findFirst({
             where: { id: edgeId, campaignId },
         });
@@ -3726,9 +4542,27 @@ app.delete('/api/campaigns/:id/evidence/edges/:edgeId', async (req, res) => {
             res.status(404).json({ error: 'Fio não encontrado.' });
             return;
         }
+        const edgeNodes = await prisma.evidenceNode.findMany({
+            where: { id: { in: [edge.sourceNodeId, edge.targetNodeId] }, campaignId },
+            include: { document: { select: { isRevealed: true } } },
+        });
+        const edgeVisible = !edge.isMasterOnly && edgeNodes.length === 2 &&
+            edgeNodes.every((n) => nodeVisibleToPlayers(n, Boolean(n.document?.isRevealed)));
+        if (!master) {
+            if (!edgeVisible) {
+                res.status(404).json({ error: 'Fio não encontrado.' });
+                return;
+            }
+            if (!(await playersCanEditEvidenceBoard(campaignId))) {
+                res.status(403).json({ error: 'O Mestre pausou as edições do quadro.' });
+                return;
+            }
+        }
         await prisma.evidenceEdge.delete({ where: { id: edgeId } });
-        broadcastCampaignEvent(campaignId, 'evidence_updated', {
-            type: 'edge_deleted',
+        broadcastEvidenceEvent(campaignId, 'evidence:edge-deleted', {
+            toMasters: { edgeId },
+            ...(edgeVisible ? { toPlayers: { edgeId } } : {}),
+            excludeClientId: getClientId(req),
         });
         res.json({ ok: true });
     }
@@ -4220,7 +5054,109 @@ function sceneSingleUpload(req, res, next) {
         next();
     });
 }
-function formatSceneToken(t) {
+const TABLE_MAX_STRESS = 6;
+function clampInt(value, fallback, min, max) {
+    const n = typeof value === 'number' ? value : Number(value);
+    const base = Number.isFinite(n) ? Math.round(n) : fallback;
+    return Math.min(max, Math.max(min, base));
+}
+/** Resumo seguro de vitais a partir do snapshot de CampaignCharacter. */
+function summaryFromCampaignCharacter(cc) {
+    const snap = cc.snapshotJson && typeof cc.snapshotJson === 'object'
+        ? cc.snapshotJson
+        : {};
+    const identity = snap.identity && typeof snap.identity === 'object'
+        ? snap.identity
+        : {};
+    const attributes = snap.attributes && typeof snap.attributes === 'object'
+        ? snap.attributes
+        : {};
+    const current = snap.current && typeof snap.current === 'object'
+        ? snap.current
+        : {};
+    const FOR = Number.isFinite(Number(attributes.FOR)) ? Number(attributes.FOR) : 3;
+    const AGI = Number.isFinite(Number(attributes.AGI)) ? Number(attributes.AGI) : 3;
+    const hpMax = Math.max(1, Math.ceil((FOR + AGI) / 2) + 1);
+    const stressMax = TABLE_MAX_STRESS;
+    const fullName = [identity.firstName, identity.lastName]
+        .filter((part) => typeof part === 'string' && part.trim())
+        .join(' ')
+        .trim();
+    return {
+        id: cc.id,
+        name: fullName || campaignCharacterFullName(cc),
+        isNpc: cc.isNpc,
+        hpCurrent: clampInt(current.health, hpMax, 0, hpMax),
+        hpMax,
+        stressCurrent: clampInt(current.stress, 0, 0, stressMax),
+        stressMax,
+    };
+}
+/** Resumo seguro para tokens ligados apenas ao Character do catalogo. */
+function summaryFromCharacter(ch) {
+    const hpMax = Math.max(1, ch.maxHealth);
+    const stressMax = TABLE_MAX_STRESS;
+    return {
+        id: ch.id,
+        name: [ch.firstName, ch.lastName].filter(Boolean).join(' ').trim() || 'Investigador',
+        isNpc: false,
+        hpCurrent: clampInt(ch.currentHealth, hpMax, 0, hpMax),
+        hpMax,
+        stressCurrent: clampInt(ch.currentStress, 0, 0, stressMax),
+        stressMax,
+    };
+}
+async function loadLinkedCharacterMap(tokens) {
+    const ccIds = Array.from(new Set(tokens.map((t) => t.campaignCharacterId).filter((v) => Boolean(v))));
+    const charIds = Array.from(new Set(tokens.map((t) => t.characterId).filter((v) => Boolean(v))));
+    const [ccs, chars] = await Promise.all([
+        ccIds.length
+            ? prisma.campaignCharacter.findMany({
+                where: { id: { in: ccIds } },
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    isNpc: true,
+                    portraitUrl: true,
+                    snapshotJson: true,
+                },
+            })
+            : Promise.resolve([]),
+        charIds.length
+            ? prisma.character.findMany({
+                where: { id: { in: charIds } },
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    maxHealth: true,
+                    currentHealth: true,
+                    currentStress: true,
+                },
+            })
+            : Promise.resolve([]),
+    ]);
+    const map = new Map();
+    for (const cc of ccs)
+        map.set(cc.id, summaryFromCampaignCharacter(cc));
+    for (const ch of chars) {
+        if (!map.has(ch.id))
+            map.set(ch.id, summaryFromCharacter(ch));
+    }
+    return map;
+}
+function linkedForToken(token, map) {
+    if (token.campaignCharacterId) {
+        const found = map.get(token.campaignCharacterId);
+        if (found)
+            return found;
+    }
+    if (token.characterId)
+        return map.get(token.characterId) ?? null;
+    return null;
+}
+function formatSceneToken(t, linkedCharacter) {
     return {
         id: t.id,
         sceneId: t.sceneId,
@@ -4235,15 +5171,22 @@ function formatSceneToken(t) {
         size: t.size,
         isHidden: t.isHidden,
         isLocked: t.isLocked,
+        showVitalsToPlayers: t.showVitalsToPlayers,
+        linkedCharacter: linkedCharacter ?? null,
         sortOrder: t.sortOrder,
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
     };
 }
-function formatScene(scene, options) {
+async function formatScene(scene, options) {
+    const isMaster = options?.isMaster ?? !options?.hideHiddenTokens;
     const tokens = options?.hideHiddenTokens
         ? scene.tokens.filter((t) => !t.isHidden)
         : scene.tokens;
+    const linkedMap = await loadLinkedCharacterMap(tokens);
+    const sortedTokens = tokens
+        .slice()
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime());
     return {
         id: scene.id,
         campaignId: scene.campaignId,
@@ -4271,13 +5214,46 @@ function formatScene(scene, options) {
             ? options.activeSceneId === scene.id
             : undefined,
         tokenCount: options?.tokenCount ?? scene.tokens.length,
-        tokens: tokens
-            .slice()
-            .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime())
-            .map(formatSceneToken),
+        tokens: sortedTokens.map((t) => {
+            const linked = linkedForToken(t, linkedMap);
+            // Jogadores nunca recebem numeros exatos quando o Mestre ocultou os vitais.
+            const hideVitals = !isMaster && !t.showVitalsToPlayers;
+            return formatSceneToken(t, hideVitals ? null : linked);
+        }),
         createdAt: scene.createdAt.toISOString(),
         updatedAt: scene.updatedAt.toISOString(),
     };
+}
+/** Emite vitais atualizados e avisa a cena ativa se houver token vinculado. */
+async function emitVitalsForCampaignCharacter(campaignId, characterId, sourceCharacterId, vitals) {
+    const payload = { characterId, ...vitals };
+    broadcastCampaignEvent(campaignId, 'tokens:vitals-updated', payload);
+    if (sourceCharacterId && sourceCharacterId !== characterId) {
+        broadcastCampaignEvent(campaignId, 'tokens:vitals-updated', {
+            characterId: sourceCharacterId,
+            ...vitals,
+        });
+    }
+    const campaign = await prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { activeSceneId: true },
+    });
+    if (!campaign?.activeSceneId)
+        return;
+    const linkedCount = await prisma.sceneToken.count({
+        where: {
+            sceneId: campaign.activeSceneId,
+            OR: [
+                { campaignCharacterId: characterId },
+                ...(sourceCharacterId ? [{ characterId: sourceCharacterId }] : []),
+            ],
+        },
+    });
+    if (linkedCount > 0) {
+        broadcastCampaignEvent(campaignId, 'scene_updated', {
+            sceneId: campaign.activeSceneId,
+        });
+    }
 }
 function sceneFogFromLegacy(state, startsWithFullFog) {
     const fog = state.fog;
@@ -4500,13 +5476,11 @@ app.get('/api/campaigns/:id/scenes', requireMaster, async (req, res) => {
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
             include: { tokens: true },
         });
-        res.json({
-            activeSceneId,
-            scenes: scenes.map((s) => {
-                const formatted = formatScene(s, { activeSceneId });
-                return { ...formatted, tokens: undefined, tokenCount: s.tokens.length };
-            }),
-        });
+        const formattedScenes = await Promise.all(scenes.map(async (s) => {
+            const formatted = await formatScene(s, { activeSceneId });
+            return { ...formatted, tokens: undefined, tokenCount: s.tokens.length };
+        }));
+        res.json({ activeSceneId, scenes: formattedScenes });
     }
     catch (error) {
         console.error('Erro ao listar cenas:', error);
@@ -4603,7 +5577,7 @@ app.post('/api/campaigns/:id/scenes', requireMaster, sceneSingleUpload, async (r
                 data: { activeSceneId },
             });
         }
-        res.status(201).json(formatScene(created, { activeSceneId }));
+        res.status(201).json(await formatScene(created, { activeSceneId }));
     }
     catch (error) {
         console.error('Erro ao criar cena:', error);
@@ -4626,16 +5600,21 @@ app.get('/api/campaigns/:id/scenes/active', async (req, res) => {
         }
         const scene = await prisma.tacticalScene.findUnique({
             where: { id: activeSceneId },
-            include: { tokens: true },
         });
         if (!scene) {
             res.status(404).json({ error: 'Cena ativa não encontrada.' });
             return;
         }
-        const isMasterCookie = isAdminRequest(req);
-        res.json(formatScene(scene, {
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        // Filtro de tokens ocultos no where do Prisma para jogadores.
+        const tokens = await prisma.sceneToken.findMany({
+            where: { sceneId: activeSceneId, ...(isMaster ? {} : { isHidden: false }) },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        });
+        res.json(await formatScene({ ...scene, tokens }, {
             activeSceneId,
-            hideHiddenTokens: !isMasterCookie,
+            hideHiddenTokens: !isMaster,
+            isMaster,
         }));
     }
     catch (error) {
@@ -4658,7 +5637,7 @@ app.get('/api/scenes/:sceneId', requireMaster, async (req, res) => {
             where: { id: scene.campaignId },
             select: { activeSceneId: true },
         });
-        res.json(formatScene(scene, { activeSceneId: campaign?.activeSceneId ?? null }));
+        res.json(await formatScene(scene, { activeSceneId: campaign?.activeSceneId ?? null }));
     }
     catch (error) {
         console.error('Erro ao carregar cena:', error);
@@ -4766,7 +5745,7 @@ app.patch('/api/scenes/:sceneId', requireMaster, async (req, res) => {
                 sceneId: updated.id,
             });
         }
-        res.json(formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
+        res.json(await formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
     }
     catch (error) {
         console.error('Erro ao editar cena:', error);
@@ -4825,6 +5804,7 @@ app.post('/api/scenes/:sceneId/duplicate', requireMaster, async (req, res) => {
                         size: t.size,
                         isHidden: t.isHidden,
                         isLocked: t.isLocked,
+                        showVitalsToPlayers: t.showVitalsToPlayers,
                         sortOrder: index,
                     })),
                 },
@@ -4835,7 +5815,7 @@ app.post('/api/scenes/:sceneId/duplicate', requireMaster, async (req, res) => {
             where: { id: source.campaignId },
             select: { activeSceneId: true },
         });
-        res.status(201).json(formatScene(copy, { activeSceneId: campaign?.activeSceneId ?? null }));
+        res.status(201).json(await formatScene(copy, { activeSceneId: campaign?.activeSceneId ?? null }));
     }
     catch (error) {
         console.error('Erro ao duplicar cena:', error);
@@ -4873,7 +5853,7 @@ app.post('/api/scenes/:sceneId/reset-fog', requireMaster, async (req, res) => {
                 sceneId: updated.id,
             });
         }
-        res.json(formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
+        res.json(await formatScene(updated, { activeSceneId: campaign?.activeSceneId ?? null }));
     }
     catch (error) {
         console.error('Erro ao resetar fog:', error);
@@ -4956,7 +5936,7 @@ app.post('/api/campaigns/:id/scenes/:sceneId/activate', requireMaster, async (re
         res.json({
             campaignId,
             activeSceneId: sceneId,
-            scene: formatScene(scene, { activeSceneId: sceneId }),
+            scene: await formatScene(scene, { activeSceneId: sceneId }),
         });
     }
     catch (error) {
@@ -4981,24 +5961,33 @@ app.post('/api/scenes/:sceneId/tokens', requireMaster, async (req, res) => {
         const kind = (SCENE_TOKEN_KINDS.has(kindRaw) ? kindRaw : 'NPC');
         let characterId = null;
         let campaignCharacterId = null;
-        if (body.characterId) {
+        if (body.characterId !== undefined &&
+            body.characterId !== null &&
+            body.characterId !== '') {
             const ch = await prisma.character.findUnique({
                 where: { id: String(body.characterId) },
                 select: { id: true },
             });
-            if (ch)
-                characterId = ch.id;
+            if (!ch) {
+                res.status(400).json({ error: 'Personagem informado não existe.' });
+                return;
+            }
+            characterId = ch.id;
         }
-        if (body.campaignCharacterId) {
+        if (body.campaignCharacterId !== undefined &&
+            body.campaignCharacterId !== null &&
+            body.campaignCharacterId !== '') {
             const cc = await prisma.campaignCharacter.findFirst({
                 where: { id: String(body.campaignCharacterId), campaignId: scene.campaignId },
                 select: { id: true, sourceCharacterId: true },
             });
-            if (cc) {
-                campaignCharacterId = cc.id;
-                if (!characterId && cc.sourceCharacterId)
-                    characterId = cc.sourceCharacterId;
+            if (!cc) {
+                res.status(400).json({ error: 'Personagem da campanha não encontrado.' });
+                return;
             }
+            campaignCharacterId = cc.id;
+            if (cc.sourceCharacterId)
+                characterId = cc.sourceCharacterId;
         }
         let label = String(body.label ?? '').trim();
         if (!label) {
@@ -5036,12 +6025,18 @@ app.post('/api/scenes/:sceneId/tokens', requireMaster, async (req, res) => {
                 size: Math.max(0.25, num(body.size ?? body.sizeInCells, 1)),
                 isHidden: Boolean(body.isHidden),
                 isLocked: Boolean(body.isLocked),
+                showVitalsToPlayers: body.showVitalsToPlayers === undefined
+                    ? true
+                    : Boolean(body.showVitalsToPlayers),
                 sortOrder: maxSort + 1,
             },
         });
         await touchSceneUpdatedAt(sceneId);
         await broadcastSceneUpdated(sceneId);
-        res.status(201).json(formatSceneToken(token));
+        const linkedMap = await loadLinkedCharacterMap([token]);
+        res
+            .status(201)
+            .json(formatSceneToken(token, linkedForToken(token, linkedMap)));
     }
     catch (error) {
         console.error('Erro ao criar token:', error);
@@ -5121,7 +6116,11 @@ app.post('/api/scenes/:sceneId/tokens/summon-party', requireMaster, async (req, 
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         });
         await broadcastSceneUpdated(sceneId);
-        res.json({ added: pending.length, tokens: tokens.map(formatSceneToken) });
+        const linkedMap = await loadLinkedCharacterMap(tokens);
+        res.json({
+            added: pending.length,
+            tokens: tokens.map((t) => formatSceneToken(t, linkedForToken(t, linkedMap))),
+        });
     }
     catch (error) {
         console.error('Erro ao trazer grupo:', error);
@@ -5145,6 +6144,10 @@ app.patch('/api/scenes/:sceneId/tokens/:tokenId', requireMaster, async (req, res
             const n = typeof v === 'number' ? v : Number(v);
             return Number.isFinite(n) ? n : fallback;
         };
+        const scene = await prisma.tacticalScene.findUnique({
+            where: { id: sceneId },
+            select: { campaignId: true },
+        });
         const data = {};
         if (body.x !== undefined)
             data.x = num(body.x, existing.x);
@@ -5169,16 +6172,139 @@ app.patch('/api/scenes/:sceneId/tokens/:tokenId', requireMaster, async (req, res
             data.isHidden = Boolean(body.isHidden);
         if (body.isLocked !== undefined)
             data.isLocked = Boolean(body.isLocked);
+        if (body.showVitalsToPlayers !== undefined) {
+            data.showVitalsToPlayers = Boolean(body.showVitalsToPlayers);
+        }
+        if (body.characterId !== undefined) {
+            if (body.characterId === null || body.characterId === '') {
+                data.characterId = null;
+            }
+            else {
+                const ch = await prisma.character.findUnique({
+                    where: { id: String(body.characterId) },
+                    select: { id: true },
+                });
+                if (!ch) {
+                    res.status(400).json({ error: 'Personagem informado não existe.' });
+                    return;
+                }
+                data.characterId = ch.id;
+            }
+        }
+        if (body.campaignCharacterId !== undefined) {
+            if (body.campaignCharacterId === null || body.campaignCharacterId === '') {
+                data.campaignCharacterId = null;
+            }
+            else {
+                const cc = await prisma.campaignCharacter.findFirst({
+                    where: {
+                        id: String(body.campaignCharacterId),
+                        campaignId: scene?.campaignId ?? '__none__',
+                    },
+                    select: { id: true, sourceCharacterId: true },
+                });
+                if (!cc) {
+                    res.status(400).json({ error: 'Personagem da campanha não encontrado.' });
+                    return;
+                }
+                data.campaignCharacterId = cc.id;
+                if (body.characterId === undefined) {
+                    data.characterId = cc.sourceCharacterId;
+                }
+            }
+        }
         if (body.sortOrder !== undefined)
             data.sortOrder = Math.round(num(body.sortOrder, existing.sortOrder));
         const token = await prisma.sceneToken.update({ where: { id: tokenId }, data });
         await touchSceneUpdatedAt(sceneId);
         await broadcastSceneUpdated(sceneId);
-        res.json(formatSceneToken(token));
+        const linkedMap = await loadLinkedCharacterMap([token]);
+        res.json(formatSceneToken(token, linkedForToken(token, linkedMap)));
     }
     catch (error) {
         console.error('Erro ao atualizar token:', error);
         res.status(500).json({ error: 'Falha ao atualizar token.' });
+    }
+});
+// Aviso leve vindo da Ficha de Mesa (Cloudflare Worker 24/7): reemite os vitais
+// dos tokens vinculados sem precisar de F5. Aceita id de CampaignCharacter ou
+// id do Character do catalogo.
+app.post('/api/campaigns/:id/tokens/sync-character/:characterId', async (req, res) => {
+    try {
+        const campaignId = String(req.params.id);
+        const characterId = String(req.params.characterId);
+        const access = await resolveCampaignAccess(campaignId, req);
+        if (!access.ok) {
+            res.status(access.status).json({ error: access.error });
+            return;
+        }
+        const isMaster = access.gmOk || access.member?.role === CampaignRole.MASTER;
+        if (!isMaster) {
+            res.status(403).json({ error: 'Acesso restrito ao Mestre.' });
+            return;
+        }
+        const ccs = await prisma.campaignCharacter.findMany({
+            where: {
+                campaignId,
+                OR: [{ id: characterId }, { sourceCharacterId: characterId }],
+            },
+        });
+        let synced = 0;
+        for (const cc of ccs) {
+            const summary = summaryFromCampaignCharacter(cc);
+            await emitVitalsForCampaignCharacter(campaignId, cc.id, cc.sourceCharacterId, {
+                hpCurrent: summary.hpCurrent,
+                hpMax: summary.hpMax,
+                stressCurrent: summary.stressCurrent,
+                stressMax: summary.stressMax,
+            });
+            synced += 1;
+        }
+        const ch = await prisma.character.findUnique({
+            where: { id: characterId },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                maxHealth: true,
+                currentHealth: true,
+                currentStress: true,
+            },
+        });
+        if (ch) {
+            const summary = summaryFromCharacter(ch);
+            broadcastCampaignEvent(campaignId, 'tokens:vitals-updated', {
+                characterId: ch.id,
+                hpCurrent: summary.hpCurrent,
+                hpMax: summary.hpMax,
+                stressCurrent: summary.stressCurrent,
+                stressMax: summary.stressMax,
+            });
+            const campaign = await prisma.campaign.findUnique({
+                where: { id: campaignId },
+                select: { activeSceneId: true },
+            });
+            if (campaign?.activeSceneId) {
+                const linkedCount = await prisma.sceneToken.count({
+                    where: { sceneId: campaign.activeSceneId, characterId: ch.id },
+                });
+                if (linkedCount > 0) {
+                    broadcastCampaignEvent(campaignId, 'scene_updated', {
+                        sceneId: campaign.activeSceneId,
+                    });
+                }
+            }
+            synced += 1;
+        }
+        if (synced === 0) {
+            res.status(404).json({ error: 'Personagem não encontrado nesta campanha.' });
+            return;
+        }
+        res.json({ ok: true, synced });
+    }
+    catch (error) {
+        console.error('Erro ao sincronizar vitais do personagem:', error);
+        res.status(500).json({ error: 'Falha ao sincronizar vitais dos tokens.' });
     }
 });
 // Remove apenas o token da cena (nunca apaga a ficha do Character).
@@ -5201,6 +6327,756 @@ app.delete('/api/scenes/:sceneId/tokens/:tokenId', requireMaster, async (req, re
     catch (error) {
         console.error('Erro ao remover token:', error);
         res.status(500).json({ error: 'Falha ao remover token.' });
+    }
+});
+function parseSkillRankDescriptions(raw) {
+    if (!Array.isArray(raw))
+        return [];
+    const out = [];
+    for (const item of raw) {
+        if (!item || typeof item !== 'object' || Array.isArray(item))
+            continue;
+        const obj = item;
+        const rank = Number(obj.rank);
+        if (!Number.isInteger(rank) || rank < 1)
+            continue;
+        const description = typeof obj.description === 'string' ? obj.description : '';
+        const title = typeof obj.title === 'string' && obj.title.trim()
+            ? obj.title.trim()
+            : undefined;
+        const costRaw = obj.cost;
+        const cost = typeof costRaw === 'number' && Number.isInteger(costRaw) && costRaw >= 1
+            ? costRaw
+            : undefined;
+        out.push({ rank, ...(title ? { title } : {}), description, ...(cost ? { cost } : {}) });
+    }
+    out.sort((a, b) => a.rank - b.rank);
+    return out;
+}
+function validateSkillRankDescriptionsInput(raw, maxRank) {
+    if (raw === undefined || raw === null)
+        return { value: [] };
+    if (!Array.isArray(raw))
+        return { value: [], error: 'rankDescriptions deve ser uma lista.' };
+    const byRank = new Map();
+    for (const item of raw) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            return { value: [], error: 'Item de evolucao invalido.' };
+        }
+        const obj = item;
+        const rank = Number(obj.rank);
+        if (!Number.isInteger(rank) || rank < 1 || rank > maxRank) {
+            return { value: [], error: `Nivel de evolucao invalido (use 1 a ${maxRank}).` };
+        }
+        const description = typeof obj.description === 'string' ? obj.description.trim().slice(0, 2000) : '';
+        const title = typeof obj.title === 'string' && obj.title.trim()
+            ? obj.title.trim().slice(0, 120)
+            : undefined;
+        let cost;
+        if (obj.cost !== undefined && obj.cost !== null && obj.cost !== '') {
+            const parsed = Number(obj.cost);
+            if (!Number.isInteger(parsed) || parsed < 1 || parsed > 99) {
+                return { value: [], error: 'Custo de nivel invalido (use 1 a 99).' };
+            }
+            cost = parsed;
+        }
+        if (!description && !title)
+            continue;
+        byRank.set(rank, {
+            rank,
+            ...(title ? { title } : {}),
+            description,
+            ...(cost ? { cost } : {}),
+        });
+    }
+    return { value: Array.from(byRank.values()).sort((a, b) => a.rank - b.rank) };
+}
+function skillCostForRank(node, rank) {
+    const list = parseSkillRankDescriptions(node.rankDescriptions);
+    const match = list.find((r) => r.rank === rank);
+    if (match && typeof match.cost === 'number' && match.cost >= 1)
+        return match.cost;
+    return Math.max(1, node.defaultCost || 1);
+}
+function formatSkillNode(node) {
+    return {
+        id: node.id,
+        campaignId: node.campaignId,
+        branch: node.branch,
+        title: node.title,
+        description: node.description,
+        rankDescriptions: parseSkillRankDescriptions(node.rankDescriptions),
+        icon: node.icon,
+        maxRank: node.maxRank,
+        defaultCost: node.defaultCost,
+        posX: node.posX,
+        posY: node.posY,
+        isStarter: node.isStarter,
+        isHidden: node.isHidden,
+        createdAt: node.createdAt,
+        updatedAt: node.updatedAt,
+    };
+}
+function characterDisplayName(c) {
+    return `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'Investigador';
+}
+async function buildPlayerSkillTreePayload(characterId) {
+    const character = await prisma.character.findUnique({
+        where: { id: characterId },
+        select: { id: true, firstName: true, lastName: true, skillPoints: true },
+    });
+    if (!character)
+        return null;
+    const [nodes, edges, progress, logs] = await Promise.all([
+        prisma.skillTreeNode.findMany({ where: { isHidden: false }, orderBy: { createdAt: 'asc' } }),
+        prisma.skillTreeEdge.findMany({
+            where: { source: { isHidden: false }, target: { isHidden: false } },
+            orderBy: { createdAt: 'asc' },
+        }),
+        prisma.characterSkillNode.findMany({ where: { characterId } }),
+        prisma.characterSkillLog.findMany({
+            where: { characterId },
+            orderBy: { createdAt: 'desc' },
+            take: 20,
+        }),
+    ]);
+    return {
+        character: {
+            id: character.id,
+            name: characterDisplayName(character),
+            skillPoints: character.skillPoints ?? 0,
+            isNpc: false,
+        },
+        nodes: nodes.map(formatSkillNode),
+        edges: edges.map((e) => ({ id: e.id, sourceId: e.sourceId, targetId: e.targetId })),
+        progress: progress.map((p) => ({
+            id: p.id,
+            characterId: p.characterId,
+            nodeId: p.nodeId,
+            rank: p.rank,
+            unlockedAt: p.unlockedAt,
+            updatedAt: p.updatedAt,
+        })),
+        logs: logs.map((l) => ({
+            id: l.id,
+            characterId: l.characterId,
+            delta: l.delta,
+            reason: l.reason,
+            nodeTitle: l.nodeTitle,
+            createdAt: l.createdAt,
+        })),
+    };
+}
+// Espelho local das rotas do Worker 24/7 (mesma semantica e filtros de seguranca).
+app.get('/api/characters/:id/skill-tree', async (req, res) => {
+    try {
+        const payload = await buildPlayerSkillTreePayload(String(req.params.id));
+        if (!payload) {
+            res.status(404).json({ error: 'Investigador nao encontrado.' });
+            return;
+        }
+        res.json(payload);
+    }
+    catch (error) {
+        console.error('Erro ao carregar arvore de habilidades:', error);
+        res.status(500).json({ error: 'Falha ao carregar a arvore de habilidades.' });
+    }
+});
+app.post('/api/characters/:id/skill-tree/unlock', async (req, res) => {
+    const characterId = String(req.params.id);
+    const nodeId = typeof req.body?.nodeId === 'string' ? req.body.nodeId.trim() : '';
+    if (!nodeId) {
+        res.status(400).json({ error: 'nodeId e obrigatorio.' });
+        return;
+    }
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            const locked = await tx.$queryRaw `
+        SELECT id, skill_points FROM characters WHERE id = ${characterId} FOR UPDATE
+      `;
+            if (locked.length === 0) {
+                return { status: 404, error: 'Investigador nao encontrado.' };
+            }
+            let points = Number(locked[0].skill_points) || 0;
+            const node = await tx.skillTreeNode.findUnique({ where: { id: nodeId } });
+            if (!node || node.isHidden) {
+                return { status: 404, error: 'Habilidade nao encontrada.' };
+            }
+            const existing = await tx.characterSkillNode.findUnique({
+                where: { characterId_nodeId: { characterId, nodeId } },
+            });
+            const currentRank = existing?.rank ?? 0;
+            if (currentRank >= node.maxRank) {
+                return { status: 400, error: 'Nivel maximo atingido.' };
+            }
+            if (currentRank === 0 && !node.isStarter) {
+                const parentUnlocked = await tx.skillTreeEdge.findFirst({
+                    where: {
+                        targetId: node.id,
+                        source: {
+                            isHidden: false,
+                            progress: { some: { characterId, rank: { gte: 1 } } },
+                        },
+                    },
+                    select: { id: true },
+                });
+                if (!parentUnlocked) {
+                    return { status: 400, error: 'Desbloqueie um no anterior primeiro.' };
+                }
+            }
+            const nextRank = currentRank + 1;
+            const cost = skillCostForRank(node, nextRank);
+            if (points < cost) {
+                return { status: 400, error: 'Pontos insuficientes.' };
+            }
+            const debited = await tx.character.updateMany({
+                where: { id: characterId, skillPoints: { gte: cost } },
+                data: { skillPoints: { decrement: cost } },
+            });
+            if (debited.count === 0) {
+                return { status: 400, error: 'Pontos insuficientes.' };
+            }
+            const saved = await tx.characterSkillNode.upsert({
+                where: { characterId_nodeId: { characterId, nodeId } },
+                create: { characterId, nodeId, rank: nextRank },
+                update: { rank: nextRank },
+            });
+            const log = await tx.characterSkillLog.create({
+                data: {
+                    characterId,
+                    delta: -cost,
+                    reason: nextRank === 1 ? 'Habilidade desbloqueada' : 'Habilidade evoluida',
+                    nodeTitle: node.title,
+                },
+            });
+            const refreshed = await tx.character.findUnique({
+                where: { id: characterId },
+                select: { skillPoints: true },
+            });
+            points = refreshed?.skillPoints ?? points - cost;
+            return {
+                status: 200,
+                data: {
+                    skillPoints: points,
+                    nodeId: node.id,
+                    rank: saved.rank,
+                    cost,
+                    log: {
+                        id: log.id,
+                        characterId: log.characterId,
+                        delta: log.delta,
+                        reason: log.reason,
+                        nodeTitle: log.nodeTitle,
+                        createdAt: log.createdAt,
+                    },
+                },
+            };
+        });
+        if (result.status !== 200) {
+            res.status(result.status).json({ error: result.error });
+            return;
+        }
+        res.json(result.data);
+    }
+    catch (error) {
+        console.error('Erro ao desbloquear habilidade:', error);
+        res.status(500).json({ error: 'Falha ao desbloquear habilidade.' });
+    }
+});
+// ------------------------- Rotas do Mestre -------------------------
+app.get('/api/master/skill-tree', requireMaster, async (_req, res) => {
+    try {
+        const [nodes, edges, chars, logs] = await Promise.all([
+            prisma.skillTreeNode.findMany({ orderBy: { createdAt: 'asc' } }),
+            prisma.skillTreeEdge.findMany({ orderBy: { createdAt: 'asc' } }),
+            prisma.character.findMany({
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    skillPoints: true,
+                    skillTreeNodes: { select: { nodeId: true, rank: true } },
+                },
+                orderBy: { firstName: 'asc' },
+            }),
+            prisma.characterSkillLog.findMany({
+                orderBy: { createdAt: 'desc' },
+                take: 60,
+                include: { character: { select: { firstName: true, lastName: true } } },
+            }),
+        ]);
+        const nodeById = new Map(nodes.map((n) => [n.id, n]));
+        const nodeUnlockCounts = {};
+        const players = chars.map((c) => {
+            let spent = 0;
+            for (const p of c.skillTreeNodes) {
+                nodeUnlockCounts[p.nodeId] = (nodeUnlockCounts[p.nodeId] || 0) + 1;
+                const node = nodeById.get(p.nodeId);
+                if (!node)
+                    continue;
+                for (let rank = 1; rank <= p.rank; rank += 1) {
+                    spent += skillCostForRank(node, rank);
+                }
+            }
+            return {
+                id: c.id,
+                name: characterDisplayName(c),
+                isNpc: false,
+                skillPoints: c.skillPoints ?? 0,
+                spent,
+                unlockedCount: c.skillTreeNodes.length,
+                progress: c.skillTreeNodes,
+            };
+        });
+        res.json({
+            nodes: nodes.map(formatSkillNode),
+            edges: edges.map((e) => ({ id: e.id, sourceId: e.sourceId, targetId: e.targetId })),
+            players,
+            nodeUnlockCounts,
+            logs: logs.map((l) => ({
+                id: l.id,
+                characterId: l.characterId,
+                characterName: characterDisplayName(l.character),
+                delta: l.delta,
+                reason: l.reason,
+                nodeTitle: l.nodeTitle,
+                createdAt: l.createdAt,
+            })),
+        });
+    }
+    catch (error) {
+        console.error('Erro ao carregar arvore do Mestre:', error);
+        res.status(500).json({ error: 'Falha ao carregar a arvore de habilidades.' });
+    }
+});
+function validateSkillNodeInput(body, isCreate) {
+    const errors = [];
+    const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+    const patch = {};
+    if (isCreate || has('branch')) {
+        const branch = typeof body.branch === 'string' ? body.branch.trim().slice(0, 60) : '';
+        if (!branch)
+            errors.push('Ramo e obrigatorio.');
+        else
+            patch.branch = branch;
+    }
+    if (isCreate || has('title')) {
+        const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+        if (!title)
+            errors.push('Titulo e obrigatorio.');
+        else
+            patch.title = title;
+    }
+    if (isCreate || has('description')) {
+        patch.description =
+            typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
+    }
+    if (isCreate || has('icon')) {
+        const icon = typeof body.icon === 'string' ? body.icon.trim() : 'sparkles';
+        if (!/^[a-z0-9-]{1,40}$/i.test(icon))
+            errors.push('Icone invalido.');
+        else
+            patch.icon = icon;
+    }
+    let maxRank;
+    if (isCreate || has('maxRank')) {
+        const parsed = Number(body.maxRank);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20) {
+            errors.push('maxRank deve ser um inteiro entre 1 e 20.');
+        }
+        else {
+            maxRank = parsed;
+            patch.maxRank = parsed;
+        }
+    }
+    if (isCreate || has('defaultCost')) {
+        const parsed = Number(body.defaultCost);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 99) {
+            errors.push('defaultCost deve ser um inteiro entre 1 e 99.');
+        }
+        else {
+            patch.defaultCost = parsed;
+        }
+    }
+    for (const axis of ['posX', 'posY']) {
+        if (has(axis)) {
+            const parsed = Number(body[axis]);
+            if (!Number.isFinite(parsed) || Math.abs(parsed) > 100000) {
+                errors.push(`${axis} invalido.`);
+            }
+            else {
+                patch[axis] = parsed;
+            }
+        }
+    }
+    for (const flag of ['isStarter', 'isHidden']) {
+        if (has(flag)) {
+            if (typeof body[flag] !== 'boolean')
+                errors.push(`${flag} deve ser booleano.`);
+            else
+                patch[flag] = body[flag];
+        }
+    }
+    let rankDescriptions;
+    if (has('rankDescriptions')) {
+        const effectiveMax = maxRank ?? 20;
+        const validated = validateSkillRankDescriptionsInput(body.rankDescriptions, effectiveMax);
+        if (validated.error)
+            errors.push(validated.error);
+        else
+            rankDescriptions = validated.value;
+    }
+    if (isCreate) {
+        if (!has('isStarter'))
+            patch.isStarter = false;
+        if (!has('isHidden'))
+            patch.isHidden = false;
+        if (!has('posX'))
+            patch.posX = 0;
+        if (!has('posY'))
+            patch.posY = 0;
+    }
+    return { errors, patch, rankDescriptions };
+}
+app.post('/api/master/skill-tree/nodes', requireMaster, async (req, res) => {
+    try {
+        const body = (req.body ?? {});
+        const validated = validateSkillNodeInput(body, true);
+        if (validated.errors.length > 0) {
+            res.status(400).json({ error: validated.errors[0] });
+            return;
+        }
+        const maxRank = Number(validated.patch.maxRank);
+        let rankDescriptions = validated.rankDescriptions ?? [];
+        rankDescriptions = rankDescriptions.filter((r) => r.rank <= maxRank);
+        const node = await prisma.skillTreeNode.create({
+            data: {
+                campaignId: typeof body.campaignId === 'string' && body.campaignId.trim()
+                    ? body.campaignId.trim()
+                    : null,
+                branch: String(validated.patch.branch),
+                title: String(validated.patch.title),
+                description: String(validated.patch.description ?? ''),
+                icon: String(validated.patch.icon ?? 'sparkles'),
+                maxRank,
+                defaultCost: Number(validated.patch.defaultCost),
+                posX: Number(validated.patch.posX ?? 0),
+                posY: Number(validated.patch.posY ?? 0),
+                isStarter: Boolean(validated.patch.isStarter),
+                isHidden: Boolean(validated.patch.isHidden),
+                rankDescriptions: rankDescriptions,
+            },
+        });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'node-created', nodeId: node.id });
+        res.status(201).json({ node: formatSkillNode(node) });
+    }
+    catch (error) {
+        console.error('Erro ao criar no da arvore:', error);
+        res.status(500).json({ error: 'Falha ao criar no da arvore.' });
+    }
+});
+app.patch('/api/master/skill-tree/nodes/:nodeId', requireMaster, async (req, res) => {
+    try {
+        const nodeId = String(req.params.nodeId);
+        const existing = await prisma.skillTreeNode.findUnique({ where: { id: nodeId } });
+        if (!existing) {
+            res.status(404).json({ error: 'No nao encontrado.' });
+            return;
+        }
+        const body = (req.body ?? {});
+        const validated = validateSkillNodeInput(body, false);
+        if (validated.errors.length > 0) {
+            res.status(400).json({ error: validated.errors[0] });
+            return;
+        }
+        const nextMaxRank = validated.patch.maxRank !== undefined
+            ? Number(validated.patch.maxRank)
+            : existing.maxRank;
+        let rankDescriptions = validated.rankDescriptions;
+        if (rankDescriptions) {
+            rankDescriptions = rankDescriptions.filter((r) => r.rank <= nextMaxRank);
+        }
+        else if (nextMaxRank < existing.maxRank) {
+            rankDescriptions = parseSkillRankDescriptions(existing.rankDescriptions).filter((r) => r.rank <= nextMaxRank);
+        }
+        const updateData = {
+            ...(validated.patch.branch !== undefined ? { branch: String(validated.patch.branch) } : {}),
+            ...(validated.patch.title !== undefined ? { title: String(validated.patch.title) } : {}),
+            ...(validated.patch.description !== undefined
+                ? { description: String(validated.patch.description) }
+                : {}),
+            ...(validated.patch.icon !== undefined ? { icon: String(validated.patch.icon) } : {}),
+            ...(validated.patch.maxRank !== undefined ? { maxRank: nextMaxRank } : {}),
+            ...(validated.patch.defaultCost !== undefined
+                ? { defaultCost: Number(validated.patch.defaultCost) }
+                : {}),
+            ...(validated.patch.posX !== undefined ? { posX: Number(validated.patch.posX) } : {}),
+            ...(validated.patch.posY !== undefined ? { posY: Number(validated.patch.posY) } : {}),
+            ...(validated.patch.isStarter !== undefined
+                ? { isStarter: Boolean(validated.patch.isStarter) }
+                : {}),
+            ...(validated.patch.isHidden !== undefined
+                ? { isHidden: Boolean(validated.patch.isHidden) }
+                : {}),
+            ...(rankDescriptions !== undefined
+                ? { rankDescriptions: rankDescriptions }
+                : {}),
+        };
+        const node = await prisma.skillTreeNode.update({ where: { id: nodeId }, data: updateData });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'node-updated', nodeId: node.id });
+        res.json({ node: formatSkillNode(node) });
+    }
+    catch (error) {
+        console.error('Erro ao editar no da arvore:', error);
+        res.status(500).json({ error: 'Falha ao editar no da arvore.' });
+    }
+});
+app.delete('/api/master/skill-tree/nodes/:nodeId', requireMaster, async (req, res) => {
+    try {
+        const nodeId = String(req.params.nodeId);
+        const existing = await prisma.skillTreeNode.findUnique({ where: { id: nodeId } });
+        if (!existing) {
+            res.status(404).json({ error: 'No nao encontrado.' });
+            return;
+        }
+        const removedProgress = await prisma.characterSkillNode.count({ where: { nodeId } });
+        await prisma.skillTreeNode.delete({ where: { id: nodeId } });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'node-deleted', nodeId });
+        res.json({ ok: true, deletedId: nodeId, removedProgress });
+    }
+    catch (error) {
+        console.error('Erro ao excluir no da arvore:', error);
+        res.status(500).json({ error: 'Falha ao excluir no da arvore.' });
+    }
+});
+app.post('/api/master/skill-tree/edges', requireMaster, async (req, res) => {
+    try {
+        const sourceId = typeof req.body?.sourceId === 'string' ? req.body.sourceId.trim() : '';
+        const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId.trim() : '';
+        if (!sourceId || !targetId) {
+            res.status(400).json({ error: 'sourceId e targetId sao obrigatorios.' });
+            return;
+        }
+        if (sourceId === targetId) {
+            res.status(400).json({ error: 'Um no nao pode se conectar a ele mesmo.' });
+            return;
+        }
+        const [source, target] = await Promise.all([
+            prisma.skillTreeNode.findUnique({ where: { id: sourceId }, select: { id: true } }),
+            prisma.skillTreeNode.findUnique({ where: { id: targetId }, select: { id: true } }),
+        ]);
+        if (!source || !target) {
+            res.status(404).json({ error: 'No de origem ou destino nao encontrado.' });
+            return;
+        }
+        const duplicate = await prisma.skillTreeEdge.findUnique({
+            where: { sourceId_targetId: { sourceId, targetId } },
+        });
+        if (duplicate) {
+            res.status(400).json({ error: 'Essa conexao ja existe.' });
+            return;
+        }
+        // Ciclo: existe caminho de target de volta para source?
+        const cycle = await prisma.$queryRaw `
+      WITH RECURSIVE reach AS (
+        SELECT target_id FROM skill_tree_edges WHERE source_id = ${targetId}
+        UNION
+        SELECT e.target_id FROM skill_tree_edges e JOIN reach r ON e.source_id = r.target_id
+      )
+      SELECT 1 AS found FROM reach WHERE target_id = ${sourceId} LIMIT 1
+    `;
+        if (cycle.length > 0) {
+            res.status(400).json({ error: 'Essa conexao cria um ciclo na arvore.' });
+            return;
+        }
+        const edge = await prisma.skillTreeEdge.create({ data: { sourceId, targetId } });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'edge-created', edgeId: edge.id });
+        res.status(201).json({ edge: { id: edge.id, sourceId: edge.sourceId, targetId: edge.targetId } });
+    }
+    catch (error) {
+        console.error('Erro ao criar conexao da arvore:', error);
+        res.status(500).json({ error: 'Falha ao criar conexao da arvore.' });
+    }
+});
+app.delete('/api/master/skill-tree/edges/:edgeId', requireMaster, async (req, res) => {
+    try {
+        const edgeId = String(req.params.edgeId);
+        const existing = await prisma.skillTreeEdge.findUnique({ where: { id: edgeId } });
+        if (!existing) {
+            res.status(404).json({ error: 'Conexao nao encontrada.' });
+            return;
+        }
+        await prisma.skillTreeEdge.delete({ where: { id: edgeId } });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'edge-deleted', edgeId });
+        res.json({ ok: true, deletedId: edgeId });
+    }
+    catch (error) {
+        console.error('Erro ao remover conexao da arvore:', error);
+        res.status(500).json({ error: 'Falha ao remover conexao da arvore.' });
+    }
+});
+app.post('/api/master/characters/:id/skill-points', requireMaster, async (req, res) => {
+    try {
+        const characterId = String(req.params.id);
+        const delta = Number(req.body?.delta);
+        const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+            ? req.body.reason.trim().slice(0, 240)
+            : delta >= 0
+                ? 'Pontos concedidos pelo Mestre'
+                : 'Pontos removidos pelo Mestre';
+        if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 999) {
+            res.status(400).json({ error: 'Informe uma quantidade inteira diferente de zero.' });
+            return;
+        }
+        const result = await prisma.$transaction(async (tx) => {
+            const locked = await tx.$queryRaw `
+        SELECT id, skill_points FROM characters WHERE id = ${characterId} FOR UPDATE
+      `;
+            if (locked.length === 0)
+                return null;
+            const current = Number(locked[0].skill_points) || 0;
+            if (current + delta < 0)
+                return { error: 'O saldo de pontos nao pode ficar negativo.' };
+            const updated = await tx.character.update({
+                where: { id: characterId },
+                data: { skillPoints: { increment: delta } },
+                select: { skillPoints: true },
+            });
+            const log = await tx.characterSkillLog.create({
+                data: { characterId, delta, reason },
+            });
+            return {
+                skillPoints: updated.skillPoints,
+                log: {
+                    id: log.id,
+                    characterId,
+                    delta: log.delta,
+                    reason: log.reason,
+                    nodeTitle: log.nodeTitle,
+                    createdAt: log.createdAt,
+                },
+            };
+        });
+        if (!result) {
+            res.status(404).json({ error: 'Investigador nao encontrado.' });
+            return;
+        }
+        if ('error' in result) {
+            res.status(400).json({ error: result.error });
+            return;
+        }
+        broadcastAllCampaignStreams('character:skill-points-updated', {
+            characterId,
+            skillPoints: result.skillPoints,
+            action: 'points-granted',
+        });
+        res.json({ characterId, ...result });
+    }
+    catch (error) {
+        console.error('Erro ao ajustar pontos de habilidade:', error);
+        res.status(500).json({ error: 'Falha ao ajustar pontos de habilidade.' });
+    }
+});
+app.post('/api/master/skill-tree/grant-all', requireMaster, async (req, res) => {
+    try {
+        const delta = Number(req.body?.delta);
+        const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+            ? req.body.reason.trim().slice(0, 240)
+            : 'Pontos concedidos pelo Mestre para todos';
+        if (!Number.isInteger(delta) || delta < 1 || delta > 999) {
+            res.status(400).json({ error: 'Informe uma quantidade inteira entre 1 e 999.' });
+            return;
+        }
+        const result = await prisma.$transaction(async (tx) => {
+            const chars = await tx.character.findMany({ select: { id: true } });
+            if (chars.length === 0)
+                return { count: 0, characters: [] };
+            await tx.character.updateMany({ data: { skillPoints: { increment: delta } } });
+            await tx.characterSkillLog.createMany({
+                data: chars.map((c) => ({ characterId: c.id, delta, reason })),
+            });
+            const updated = await tx.character.findMany({
+                select: { id: true, skillPoints: true },
+            });
+            return { count: updated.length, characters: updated };
+        });
+        for (const c of result.characters) {
+            broadcastAllCampaignStreams('character:skill-points-updated', {
+                characterId: c.id,
+                skillPoints: c.skillPoints,
+                action: 'points-granted',
+            });
+        }
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'points-granted-all' });
+        res.json(result);
+    }
+    catch (error) {
+        console.error('Erro ao conceder pontos para todos:', error);
+        res.status(500).json({ error: 'Falha ao conceder pontos para todos.' });
+    }
+});
+app.post('/api/master/characters/:id/skill-tree/reset', requireMaster, async (req, res) => {
+    try {
+        const characterId = String(req.params.id);
+        const result = await prisma.$transaction(async (tx) => {
+            const locked = await tx.$queryRaw `
+        SELECT id, skill_points FROM characters WHERE id = ${characterId} FOR UPDATE
+      `;
+            if (locked.length === 0)
+                return null;
+            const progress = await tx.characterSkillNode.findMany({
+                where: { characterId },
+                include: { node: true },
+            });
+            let spent = 0;
+            for (const p of progress) {
+                for (let rank = 1; rank <= p.rank; rank += 1) {
+                    spent += skillCostForRank(p.node, rank);
+                }
+            }
+            await tx.characterSkillNode.deleteMany({ where: { characterId } });
+            const updated = await tx.character.update({
+                where: { id: characterId },
+                data: { skillPoints: { increment: spent } },
+                select: { skillPoints: true },
+            });
+            const log = await tx.characterSkillLog.create({
+                data: {
+                    characterId,
+                    delta: spent,
+                    reason: 'Arvore resetada pelo Mestre',
+                },
+            });
+            return {
+                characterId,
+                refunded: spent,
+                skillPoints: updated.skillPoints,
+                cleared: progress.length,
+                log: {
+                    id: log.id,
+                    characterId,
+                    delta: log.delta,
+                    reason: log.reason,
+                    nodeTitle: log.nodeTitle,
+                    createdAt: log.createdAt,
+                },
+            };
+        });
+        if (!result) {
+            res.status(404).json({ error: 'Investigador nao encontrado.' });
+            return;
+        }
+        broadcastAllCampaignStreams('character:skill-points-updated', {
+            characterId,
+            skillPoints: result.skillPoints,
+            action: 'tree-reset',
+        });
+        broadcastAllCampaignStreams('skill-tree:updated', { action: 'tree-reset', characterId });
+        res.json(result);
+    }
+    catch (error) {
+        console.error('Erro ao resetar arvore:', error);
+        res.status(500).json({ error: 'Falha ao resetar a arvore de habilidades.' });
     }
 });
 // Limpeza periódica das travas de sessão expiradas (timeout/sem heartbeat)

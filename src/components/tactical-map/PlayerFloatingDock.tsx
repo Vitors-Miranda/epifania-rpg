@@ -3,22 +3,24 @@ import {
   BookOpen,
   Dices,
   FolderOpen,
+  GitBranch,
   IdCard,
   Map as MapIcon,
   Package,
 } from 'lucide-react';
 import type {
-  AcquiredTalent,
   CharacterSheetState,
   CurrentSessionState,
   EquipmentItem,
   RollRequest,
 } from '../../types/character';
+import type { CampaignInventoryItemInput } from '../../lib/api/tableApi';
 import { DiceRollerModal } from '../DiceRollerModal';
 import {
   JournalBookModal,
   type JournalInitialBookmark,
 } from '../JournalBookModal';
+import { InventoryModal } from '../InventoryModal';
 
 interface PlayerFloatingDockProps {
   sheet: CharacterSheetState;
@@ -31,26 +33,33 @@ interface PlayerFloatingDockProps {
   onSaveNoteNow: () => void;
   onChangeCurrent: (field: keyof CurrentSessionState, delta: number) => void;
   onPushRoll: (stressAdded: number) => void;
-  onDomHazardSanityLoss: () => void;
   onUsePride: () => void;
-  onInvokeDomWithStress: (talent: AcquiredTalent, stressCost: number) => void;
   /** Inventário em cena: alterna equipado/guardado. */
-  onToggleEquipped: (itemId: string) => void;
+  onToggleEquipped?: (itemId: string) => void;
   /** Remove uma unidade do item do inventário. */
-  onRemoveItem: (itemId: string) => void;
+  onRemoveItem?: (itemId: string) => void;
   /** Usa uma unidade do item (consumo rápido). */
-  onAdjustQuantity: (item: EquipmentItem, delta: number) => void;
+  onAdjustQuantity?: (item: EquipmentItem, delta: number) => void;
+  /** Recarrega a ficha real do backend ao abrir o Inventário. */
+  onRefreshInventorySheet?: () => Promise<void> | void;
+  /** Adiciona item encontrado/obtido na sessão direto na ficha real. */
+  onAddInventoryItem?: (
+    input: CampaignInventoryItemInput
+  ) => Promise<void>;
   /** Página atual: mapa ou quadro de evidências. */
   activeView?: 'map' | 'evidence';
   /** Navega para o Mapa Tático da campanha. */
   onOpenMap?: () => void;
   /** Navega para o Quadro de Evidências da campanha. */
   onOpenEvidence?: () => void;
+  /** Navega para a Arvore de Habilidades do investigador. */
+  onOpenSkills?: () => void;
 }
 
 type DockItemId =
   | 'mapa'
   | 'evidencias'
+  | 'habilidades'
   | 'ficha'
   | 'rolagem'
   | 'inventario'
@@ -63,6 +72,7 @@ const DOCK_ITEMS: Array<{
 }> = [
   { id: 'mapa', label: 'Mapa', icon: MapIcon },
   { id: 'evidencias', label: 'Evidências', icon: FolderOpen },
+  { id: 'habilidades', label: 'Habilidades', icon: GitBranch },
   { id: 'ficha', label: 'Dossiê / Ficha', icon: IdCard },
   { id: 'rolagem', label: 'Rolagem', icon: Dices },
   { id: 'inventario', label: 'Inventário', icon: Package },
@@ -70,10 +80,9 @@ const DOCK_ITEMS: Array<{
 ];
 
 /**
- * Dock flutuante do Jogador no Mapa Tático. Abre o Livro de campo
- * (JournalBookModal) já no marca-página certo e o Modal 3D de dados
- * (DiceRollerModal). Clicar em atributo/perícia no livro fecha o livro e
- * abre o modal 3D com a parada montada.
+ * Dock flutuante do Jogador no Mapa Tático. Dossiê (JournalBookModal),
+ * Inventário (InventoryModal) e o Modal 3D de dados são módulos separados:
+ * cada botão abre somente o seu próprio modal.
  */
 export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   sheet,
@@ -86,37 +95,49 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   onSaveNoteNow,
   onChangeCurrent,
   onPushRoll,
-  onDomHazardSanityLoss,
   onUsePride,
-  onInvokeDomWithStress,
-  onToggleEquipped,
-  onRemoveItem,
-  onAdjustQuantity,
+  onRefreshInventorySheet,
+  onAddInventoryItem,
   activeView = 'map',
   onOpenMap,
   onOpenEvidence,
+  onOpenSkills,
 }) => {
   const [bookOpen, setBookOpen] = useState(false);
   const [bookmark, setBookmark] =
     useState<JournalInitialBookmark>('ficha');
+  const [inventoryOpen, setInventoryOpen] = useState(false);
   const [diceOpen, setDiceOpen] = useState(false);
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
 
   const activeItem: DockItemId | null = diceOpen
     ? 'rolagem'
-    : bookOpen
-      ? bookmark
-      : null;
+    : inventoryOpen
+      ? 'inventario'
+      : bookOpen
+        ? bookmark === 'anotacoes'
+          ? 'anotacoes'
+          : 'ficha'
+        : null;
 
-  const openBook = (tab: Exclude<JournalInitialBookmark, 'ficha'> | 'ficha') => {
+  const openBook = (tab: JournalInitialBookmark) => {
     setDiceOpen(false);
+    setInventoryOpen(false);
     setRollRequest(null);
     setBookmark(tab);
     setBookOpen(true);
   };
 
+  const toggleInventory = () => {
+    setBookOpen(false);
+    setDiceOpen(false);
+    setRollRequest(null);
+    setInventoryOpen((open) => !open);
+  };
+
   const openDiceTray = () => {
     setBookOpen(false);
+    setInventoryOpen(false);
     setRollRequest(null);
     setDiceOpen(true);
   };
@@ -124,6 +145,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
   const handleDockClick = (id: DockItemId) => {
     if (id === 'mapa') {
       setBookOpen(false);
+      setInventoryOpen(false);
       setDiceOpen(false);
       setRollRequest(null);
       onOpenMap?.();
@@ -131,16 +153,29 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
     }
     if (id === 'evidencias') {
       setBookOpen(false);
+      setInventoryOpen(false);
       setDiceOpen(false);
       setRollRequest(null);
       onOpenEvidence?.();
+      return;
+    }
+    if (id === 'habilidades') {
+      setBookOpen(false);
+      setInventoryOpen(false);
+      setDiceOpen(false);
+      setRollRequest(null);
+      onOpenSkills?.();
       return;
     }
     if (id === 'rolagem') {
       openDiceTray();
       return;
     }
-    openBook(id);
+    if (id === 'inventario') {
+      toggleInventory();
+      return;
+    }
+    openBook(id === 'anotacoes' ? 'anotacoes' : 'ficha');
   };
 
   /** Clique em atributo/perícia/dom/ataque dentro do livro. */
@@ -163,7 +198,7 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
         >
           {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
-            const modalOpen = bookOpen || diceOpen;
+            const modalOpen = bookOpen || diceOpen || inventoryOpen;
             const isOpen =
               item.id === 'mapa'
                 ? !modalOpen && activeView === 'map'
@@ -174,7 +209,10 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => handleDockClick(item.id)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleDockClick(item.id);
+                }}
                 aria-pressed={isOpen}
                 aria-label={item.label}
                 data-hud="hover"
@@ -205,13 +243,12 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
         </nav>
       </div>
 
-      {/* Livro de campo (modal central em duas páginas) */}
+      {/* Dossiê / Ficha (não contém Inventário) */}
       <JournalBookModal
         open={bookOpen}
         initialBookmark={bookmark}
         onClose={() => setBookOpen(false)}
         sheet={sheet}
-        catalogItems={catalogItems}
         noteContent={noteContent}
         isSavingNote={isSavingNote}
         isNoteDirty={isNoteDirty}
@@ -220,10 +257,16 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
         onSaveNoteNow={onSaveNoteNow}
         onRollRequest={handleRollRequestFromBook}
         onChangeCurrent={onChangeCurrent}
-        onInvokeDomWithStress={onInvokeDomWithStress}
-        onToggleEquipped={onToggleEquipped}
-        onRemoveItem={onRemoveItem}
-        onAdjustQuantity={onAdjustQuantity}
+      />
+
+      {/* Inventário: modal independente, em portal próprio */}
+      <InventoryModal
+        open={inventoryOpen}
+        onClose={() => setInventoryOpen(false)}
+        sheet={sheet}
+        catalogItems={catalogItems}
+        onRefresh={onRefreshInventorySheet}
+        onAddItem={onAddInventoryItem}
       />
 
       {/* Mesa de rolagem 3D (modal principal amplo) */}
@@ -237,7 +280,6 @@ export const PlayerFloatingDock: React.FC<PlayerFloatingDockProps> = ({
         pride={sheet.identity.pride}
         prideUsedInSession={sheet.identity.prideUsedInSession}
         onPushRoll={onPushRoll}
-        onDomHazardSanityLoss={onDomHazardSanityLoss}
         onUsePride={onUsePride}
       />
     </>

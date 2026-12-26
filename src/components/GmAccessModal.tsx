@@ -91,7 +91,7 @@ export const GmAccessModal: React.FC<GmAccessModalProps> = ({
             disabled={submitting}
             aria-label="Fechar"
             title="Fechar"
-            className="shrink-0 rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>

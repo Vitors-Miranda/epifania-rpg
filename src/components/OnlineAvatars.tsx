@@ -60,12 +60,19 @@ export const OnlineAvatars: React.FC<OnlineAvatarsProps> = ({
       await load();
     };
     void beat();
+    // Pausa o polling quando a aba esta oculta para economizar CPU/rede.
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       void beat();
     }, intervalMs);
+    const onVisibility = () => {
+      if (!document.hidden) void beat();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [campaignId, intervalMs, play]);
 

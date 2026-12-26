@@ -4,6 +4,7 @@ import {
   Backpack,
   Dices,
   Flame,
+  GitBranch,
   Minus,
   Plus,
   SlidersHorizontal,
@@ -54,10 +55,7 @@ interface FichaTabProps {
   onChangeSkillLevel: (skillId: string, delta: number) => void;
   /** Mantido por compatibilidade: o rolador vive noutro fluxo da plataforma. */
   onPushRoll?: (stressAdded: number) => void;
-  onDomHazardSanityLoss?: () => void;
   onUsePride?: () => void;
-  onUpdateTalentPotency: (instanceId: string, potency: number) => void;
-  onInvokeDomWithStress: (talent: AcquiredTalent, stressCost: number) => void;
   onAdjustArmorRating: (
     itemId: string,
     delta: number,
@@ -88,8 +86,6 @@ export const FichaTab: React.FC<FichaTabProps> = ({
   onChangeCurrent,
   onResetCurrent,
   onChangeSkillLevel,
-  onUpdateTalentPotency,
-  onInvokeDomWithStress,
   onAdjustArmorRating,
   onAdjustConsumableQty,
   onNavigateTab,
@@ -134,13 +130,8 @@ export const FichaTab: React.FC<FichaTabProps> = ({
     (p) => p.item.category === 'Armaduras'
   );
   const toolsAndConsumables = ownedItems.filter(
-    (p) => p.item.category === 'Investigação e Sobrevivência'
+    (p) => p.item.category === 'Equipamentos'
   );
-
-  const handleInvokeDom = (talent: AcquiredTalent) => {
-    const potency = talent.selectedPotency || talent.minCost || 1;
-    onInvokeDomWithStress(talent, potency);
-  };
 
   return (
     <div className="space-y-4">
@@ -316,6 +307,35 @@ export const FichaTab: React.FC<FichaTabProps> = ({
         </section>
         </FadeUp>
 
+        {/* Atalho para a Arvore de Habilidades narrativa */}
+        <FadeUp distance={12} duration={0.3} delay={0.08}>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('habilidades')}
+            className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-brass-400/30 bg-gradient-to-r from-[#131711] via-[#0e1412] to-[#0e1412] p-4 text-left shadow-xl transition hover:border-brass-400/60"
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brass-400/35 bg-brass-500/10 text-brass-300">
+                <GitBranch className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-brass-400/85">
+                  Caminho narrativo
+                </span>
+                <span className="mt-0.5 block font-editorial text-base font-semibold text-white">
+                  Arvore de Habilidades
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-zinc-400">
+                  A evolucao narrativa de Especialidades e Dons vive aqui.
+                </span>
+              </span>
+            </span>
+            <span className="shrink-0 rounded-full border border-brass-400/40 bg-brass-500/10 px-3 py-1.5 font-mono text-[10px] font-semibold text-brass-200 transition group-hover:bg-brass-500/20">
+              Abrir
+            </span>
+          </button>
+        </FadeUp>
+
         {/* Grade 2 Colunas: Especialidades & Dons + Equipamento */}
         <FadeUp distance={12} duration={0.3} delay={0.12}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -354,74 +374,52 @@ export const FichaTab: React.FC<FichaTabProps> = ({
               <div className="max-h-[180px] space-y-1.5 overflow-y-auto pr-0.5">
                 {talents.map((talent) => {
                   const isDom = talent.category === 'dom';
-                  const stressCost =
-                    talent.selectedPotency || talent.minCost || 1;
-                  const costBadge =
-                    talent.minCost === talent.maxCost
-                      ? `${talent.minCost} Est.`
-                      : `${talent.minCost}–${talent.maxCost} Est.`;
                   const shortDesc = getShortTalentSummary(talent);
-
                   return (
                     <div
                       key={talent.instanceId}
                       title={talent.description}
-                      className={`flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs ${
+                      data-qa={`ficha-talent-${talent.instanceId}`}
+                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${
                         isDom
                           ? 'border-brass-400/35 bg-brass-500/[0.08]'
                           : 'border-white/[0.07] bg-white/[0.025]'
                       }`}
                     >
-                      <div className="min-w-0 flex-1 truncate">
-                        <span className="font-semibold text-zinc-100">
-                          {talent.name}
-                        </span>
-                        <span className="mx-1 text-zinc-600">•</span>
-                        <span className="text-[11px] text-zinc-400">
-                          {isDom ? costBadge : shortDesc}
-                        </span>
-                      </div>
-
-                      {isDom && (
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <div className="flex items-center gap-0.5">
-                            {[1, 2, 3].map((p) => {
-                              const allowed =
-                                p >= talent.minCost && p <= talent.maxCost;
-                              const active = stressCost === p;
-                              return (
-                                <button
-                                  key={p}
-                                  type="button"
-                                  disabled={!allowed}
-                                  onClick={() =>
-                                    onUpdateTalentPotency(talent.instanceId, p)
-                                  }
-                                  className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-bold transition ${
-                                    active
-                                      ? 'bg-[#d99b38] text-[#0b0f0d]'
-                                      : allowed
-                                        ? 'border border-white/15 bg-white/10 text-stone-100 hover:bg-white/20'
-                                        : 'cursor-not-allowed border border-white/10 bg-white/5 text-stone-400'
-                                  }`}
-                                >
-                                  {p}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleInvokeDom(talent)}
-                            title={`Soma +${stressCost} Estresse (excedente drena Sanidade).`}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#d99b38] px-2.5 py-1 font-mono text-[10px] font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c]"
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                          isDom
+                            ? 'border-brass-400/35 bg-brass-500/10 text-brass-300'
+                            : 'border-white/10 bg-white/[0.04] text-zinc-300'
+                        }`}
+                      >
+                        {isDom ? (
+                          <Flame className="h-3.5 w-3.5" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-zinc-100">
+                            {talent.name}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-wider ${
+                              isDom
+                                ? 'border-brass-400/40 bg-brass-500/10 text-brass-200'
+                                : 'border-white/10 bg-white/[0.04] text-zinc-300'
+                            }`}
                           >
-                            <Flame className="h-2.5 w-2.5" />
-                            <span>Invocar (+{stressCost})</span>
-                          </button>
-                        </div>
-                      )}
+                            {isDom ? 'Dom' : 'Especialidade'}
+                          </span>
+                        </span>
+                        {shortDesc ? (
+                          <span className="mt-0.5 block truncate text-[10px] text-zinc-400">
+                            {shortDesc}
+                          </span>
+                        ) : null}
+                      </span>
                     </div>
                   );
                 })}

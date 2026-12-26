@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ interface MasterPanelProps {
   onOpenMap: (id: string) => void;
   onOpenSheets: (id: string) => void;
   onOpenEvidence?: (id: string) => void;
+  onOpenSkills?: (id: string) => void;
   onRefresh: () => void;
 }
 
@@ -53,6 +55,7 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
   onOpenMap,
   onOpenSheets,
   onOpenEvidence,
+  onOpenSkills,
   onRefresh,
 }) => {
   const [password, setPassword] = useState('');
@@ -413,6 +416,16 @@ export const MasterPanel: React.FC<MasterPanelProps> = ({
                     >
                       <FolderOpen className="h-3.5 w-3.5 text-brass-400" />
                       Quadro de Evidências
+                    </button>
+                  )}
+                  {onOpenSkills && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSkills(camp.id)}
+                      className="inline-flex w-full items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-brass-400/50 hover:text-white"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-brass-400" />
+                      Arvore de Habilidades
                     </button>
                   )}
                   <div className="flex items-center gap-2">

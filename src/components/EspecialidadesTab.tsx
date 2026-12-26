@@ -1,16 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   Check,
-  Dices,
-  Flame,
   Plus,
   Search,
   Shield,
   Sparkles,
   Trash2,
-  Trophy,
   X,
 } from 'lucide-react';
 import { SPECIALTIES_CATALOG } from '../data/specialtiesCatalog';
@@ -19,102 +15,40 @@ import type {
   CatalogTalent,
   TalentCategory,
 } from '../types/character';
-import { DieFace } from './DieFace';
 
 interface EspecialidadesTabProps {
   talents: AcquiredTalent[];
   catalogAbilities?: CatalogTalent[];
   maxTalentsLimit: number;
-  intelecto: number;
-  occultSkillLevel: number;
-  currentStress: number;
-  maxStress: number;
-  currentSanity: number;
-  maxSanity: number;
   onAddTalent: (talent: AcquiredTalent) => void;
   onRemoveTalent: (instanceId: string) => void;
-  onUpdatePotency: (instanceId: string, potency: number) => void;
-  onInvokeDom: (
-    talent: AcquiredTalent,
-    stressCost: number,
-    dice: number[]
-  ) => { sanityDrain: number };
 }
 
 type ModalMode = 'catalog' | 'custom';
 type CatalogFilter = 'all' | 'especialidade' | 'dom';
 
-interface InvocationResult {
-  talentName: string;
-  discipline?: string;
-  stressCost: number;
-  overloadSanityDrain: number;
-  dice: number[];
-  isRolling: boolean;
-}
-
-const STRESS_RANGE_OPTIONS = [
-  { id: '1-3', label: '1 a 3 Estresse', min: 1, max: 3 },
-  { id: '1-2', label: '1 a 2 Estresse', min: 1, max: 2 },
-  { id: '2-3', label: '2 a 3 Estresse', min: 2, max: 3 },
-  { id: '1-1', label: '1 Estresse fixo', min: 1, max: 1 },
-  { id: '2-2', label: '2 Estresse fixo', min: 2, max: 2 },
-  { id: '3-3', label: '3 Estresse fixo', min: 3, max: 3 },
-];
-
-function rollD6(): number {
-  return Math.floor(Math.random() * 6) + 1;
-}
-
+/**
+ * Gestao de Especialidades e Dons da ficha. O foco mecanico e narrativo
+ * completo vive na Arvore de Habilidades; aqui apenas adicionamos ou removemos
+ * talentos com nome, tipo e descricao curta, sem vinculo com rolagens de dados.
+ */
 export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
   talents,
   catalogAbilities,
   maxTalentsLimit,
-  intelecto,
-  occultSkillLevel,
-  currentStress,
-  maxStress,
-  currentSanity,
-  maxSanity,
   onAddTalent,
   onRemoveTalent,
-  onUpdatePotency,
-  onInvokeDom,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('catalog');
   const [filter, setFilter] = useState<CatalogFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Campos de criação personalizada
   const [customName, setCustomName] = useState('');
   const [customCategory, setCustomCategory] =
     useState<TalentCategory>('especialidade');
   const [customDiscipline, setCustomDiscipline] = useState('');
-  const [customStressRangeId, setCustomStressRangeId] = useState('1-3');
   const [customDescription, setCustomDescription] = useState('');
-
-  // Resultado da invocação de Dom
-  const [invocation, setInvocation] = useState<InvocationResult | null>(null);
-  const animTimerRef = useRef<number | null>(null);
-  const intervalRef = useRef<number | null>(null);
-
-  const occultPool = intelecto + occultSkillLevel;
-
-  const stopTimers = () => {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    if (animTimerRef.current !== null) {
-      window.clearTimeout(animTimerRef.current);
-      animTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => stopTimers();
-  }, []);
 
   const acquiredCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -150,8 +84,6 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
 
   const handleAddFromCatalog = (item: CatalogTalent) => {
     if (isAtTalentCap) return;
-    const minCost = item.category === 'dom' ? item.minCost ?? 1 : 0;
-    const maxCost = item.category === 'dom' ? item.maxCost ?? 3 : 0;
     const newEntry: AcquiredTalent = {
       instanceId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       catalogId: item.id,
@@ -159,9 +91,10 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
       category: item.category,
       discipline: item.discipline,
       costLabel: item.costLabel,
-      minCost,
-      maxCost,
-      selectedPotency: minCost,
+      minCost: 0,
+      maxCost: 0,
+      selectedPotency: 0,
+      slotCost: item.slotCost,
       description: item.description,
     };
     onAddTalent(newEntry);
@@ -173,12 +106,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
     const trimmedDesc = customDescription.trim();
     if (!trimmedName || !trimmedDesc) return;
 
-    const range =
-      STRESS_RANGE_OPTIONS.find((r) => r.id === customStressRangeId) ??
-      STRESS_RANGE_OPTIONS[0];
-
     const isDom = customCategory === 'dom';
-
     const newEntry: AcquiredTalent = {
       instanceId: `custom-${Date.now()}`,
       name: trimmedName,
@@ -186,10 +114,11 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
       discipline: isDom
         ? customDiscipline.trim() || 'Disciplina Personalizada'
         : undefined,
-      costLabel: isDom ? range.label : undefined,
-      minCost: isDom ? range.min : 0,
-      maxCost: isDom ? range.max : 0,
-      selectedPotency: isDom ? range.min : 0,
+      costLabel: isDom ? '1 Estresse' : undefined,
+      minCost: isDom ? 1 : 0,
+      maxCost: isDom ? 1 : 0,
+      selectedPotency: 0,
+      slotCost: 1,
       description: trimmedDesc,
       isCustom: true,
     };
@@ -200,49 +129,6 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
     setCustomDescription('');
     setIsModalOpen(false);
   };
-
-  const handleTriggerInvokeDom = (talent: AcquiredTalent) => {
-    const potency = talent.selectedPotency || talent.minCost || 1;
-    const projectedOverflow = Math.max(0, currentStress + potency - maxStress);
-
-    stopTimers();
-    const finalDice = Array.from({ length: occultPool }, rollD6);
-
-    setInvocation({
-      talentName: talent.name,
-      discipline: talent.discipline,
-      stressCost: potency,
-      overloadSanityDrain: projectedOverflow,
-      dice: Array.from({ length: occultPool }, rollD6),
-      isRolling: true,
-    });
-
-    intervalRef.current = window.setInterval(() => {
-      setInvocation((prev) =>
-        prev ? { ...prev, dice: Array.from({ length: occultPool }, rollD6) } : prev
-      );
-    }, 75);
-
-    animTimerRef.current = window.setTimeout(() => {
-      stopTimers();
-      const { sanityDrain } = onInvokeDom(talent, potency, finalDice);
-      setInvocation({
-        talentName: talent.name,
-        discipline: talent.discipline,
-        stressCost: potency,
-        overloadSanityDrain: sanityDrain,
-        dice: finalDice,
-        isRolling: false,
-      });
-    }, 420);
-  };
-
-  const invocationSuccesses = invocation
-    ? invocation.dice.filter((d) => d === 6).length
-    : 0;
-  const invocationOnes = invocation
-    ? invocation.dice.filter((d) => d === 1).length
-    : 0;
 
   return (
     <div className="space-y-5">
@@ -276,25 +162,9 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
             </strong>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-parchment-300 bg-white px-3 py-1.5 text-xs">
-            <span className="text-stone-500">Estresse:</span>
-            <strong
-              className={`font-mono ${
-                currentStress >= maxStress
-                  ? 'text-red-700'
-                  : currentStress >= 4
-                  ? 'text-amber-700'
-                  : 'text-stone-900'
-              }`}
-            >
-              {currentStress} / {maxStress}
-            </strong>
-            <span className="text-stone-300">•</span>
-            <span className="text-stone-500">Sanidade:</span>
-            <strong className="font-mono text-argus-800">
-              {currentSanity} / {maxSanity}
-            </strong>
-          </div>
+          <p className="text-[11px] text-stone-500">
+            A evolução narrativa fica na Árvore de Habilidades.
+          </p>
         </div>
 
         <button
@@ -315,91 +185,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
         </button>
       </div>
 
-      {/* Painel de Resultado da Invocação de Dom */}
-      {invocation && (
-        <section
-          aria-live="polite"
-          className={`rounded-2xl border-2 p-4 shadow-sm transition ${
-            !invocation.isRolling &&
-            (invocationOnes > 0 || invocation.overloadSanityDrain > 0)
-              ? 'border-red-400 bg-red-50/85'
-              : 'border-brass-500/45 bg-parchment-50'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-parchment-200 pb-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-4 w-4 text-brass-600" />
-              <h3 className="font-editorial text-lg font-semibold text-stone-900">
-                Invocação: {invocation.talentName}
-              </h3>
-              {invocation.discipline && (
-                <span className="rounded-full bg-argus-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-400">
-                  {invocation.discipline}
-                </span>
-              )}
-              <span className="rounded-full bg-brass-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-600">
-                +{invocation.stressCost} Estresse • Ocultismo ({occultPool}d6)
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="rounded-md border border-parchment-300 bg-white px-2 py-0.5 font-mono text-[10px] text-stone-500">
-                Rolagem de Dom • Sem forçar
-              </span>
-              <button
-                type="button"
-                onClick={() => setInvocation(null)}
-                aria-label="Fechar resultado de invocação"
-                className="rounded-lg p-1 text-stone-400 hover:bg-parchment-200 hover:text-stone-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap gap-1.5">
-              {invocation.dice.map((die, idx) => (
-                <DieFace
-                  key={`dom-die-${idx}`}
-                  value={die}
-                  isRolling={invocation.isRolling}
-                />
-              ))}
-            </div>
-
-            {!invocation.isRolling && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 font-mono text-xs font-bold text-stone-900 ring-1 ring-parchment-300">
-                <Trophy className="h-3.5 w-3.5 text-argus-700" />
-                {invocationSuccesses}{' '}
-                {invocationSuccesses === 1 ? 'Sucesso (6)' : 'Sucessos (6)'}
-              </span>
-            )}
-          </div>
-
-          {!invocation.isRolling && invocation.overloadSanityDrain > 0 && (
-            <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#E5C16C] bg-red-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-[#E5C16C]" />
-              <span>
-                Sobrecarga Mental! −{invocation.overloadSanityDrain} Sanidade e
-                role na Tabela de Pânico.
-              </span>
-            </div>
-          )}
-
-          {!invocation.isRolling && invocationOnes > 0 && (
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-red-300 bg-red-100 px-3.5 py-2 text-xs font-semibold text-red-900">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-red-700" />
-              <span>
-                Azar na Rolagem de Dom ({invocationOnes}× resultado 1): perda
-                direta de −1 ponto de Sanidade!
-              </span>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Grid: Dons / Paranormal & Especialidades Comuns adquiridas */}
+      {/* Grid: Dons & Especialidades Comuns adquiridas */}
       {talents.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-parchment-300 bg-parchment-50 p-10 text-center">
           <BookOpen className="mx-auto mb-2 h-8 w-8 text-stone-400" />
@@ -427,13 +213,11 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                     id="heading-acquired-gifts"
                     className="font-editorial text-xl font-semibold text-stone-900"
                   >
-                    Dons / Paranormal Adquiridos
+                    Dons Adquiridos
                   </h2>
                 </div>
-                <span className="font-mono text-[11px] text-stone-500">
-                  Parada de Ocultismo: INT ({intelecto}) + Ocultismo (
-                  {occultSkillLevel}) ={' '}
-                  <strong className="text-argus-800">{occultPool}d6</strong>
+                <span className="font-mono text-[10px] uppercase tracking-wider text-stone-500">
+                  {giftsList.length} {giftsList.length === 1 ? 'dom' : 'dons'}
                 </span>
               </div>
 
@@ -441,87 +225,39 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                 {giftsList.map((gift) => (
                   <article
                     key={gift.instanceId}
-                    className="flex flex-col justify-between rounded-2xl border border-brass-400/45 bg-gradient-to-b from-white to-brass-100/25 p-4 shadow-sm"
+                    className="flex flex-col rounded-2xl border border-brass-400/45 bg-gradient-to-b from-white to-brass-100/25 p-4 shadow-sm"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {gift.discipline && (
-                              <span className="rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-400">
-                                {gift.discipline}
-                              </span>
-                            )}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-400">
+                            Dom
+                          </span>
+                          {gift.discipline && (
                             <span className="rounded-md bg-brass-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-600">
-                              {gift.costLabel ??
-                                `${gift.minCost} a ${gift.maxCost} Estresse`}
+                              {gift.discipline}
                             </span>
-                          </div>
-                          <h3 className="mt-1.5 text-sm font-bold text-stone-900">
-                            {gift.name}
-                          </h3>
+                          )}
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => onRemoveTalent(gift.instanceId)}
-                          aria-label={`Remover ${gift.name}`}
-                          title="Remover da ficha"
-                          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-50 hover:text-red-700"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-
-                      <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                        {gift.description}
-                      </p>
-                    </div>
-
-                    {/* Seletor rápido de Potência (1, 2 ou 3) + Invocar (+X Estresse) */}
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-brass-400/25 pt-3">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                          Potência:
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {[1, 2, 3].map((p) => {
-                            const allowed =
-                              p >= gift.minCost && p <= gift.maxCost;
-                            const active = gift.selectedPotency === p;
-                            return (
-                              <button
-                                key={p}
-                                type="button"
-                                disabled={!allowed}
-                                onClick={() =>
-                                  onUpdatePotency(gift.instanceId, p)
-                                }
-                                className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition ${
-                                  active
-                                    ? 'bg-argus-900 text-brass-400 shadow-sm'
-                                    : allowed
-                                    ? 'border border-parchment-300 bg-white text-stone-700 hover:bg-parchment-100'
-                                    : 'cursor-not-allowed border border-parchment-200 bg-parchment-100/50 text-stone-300'
-                                }`}
-                              >
-                                {p}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <h3 className="mt-1.5 text-sm font-bold text-stone-900">
+                          {gift.name}
+                        </h3>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => handleTriggerInvokeDom(gift)}
-                        title={`Soma +${gift.selectedPotency} Estresse (excedente drena Sanidade) e rola ${occultPool}d6`}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-argus-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-argus-800"
+                        onClick={() => onRemoveTalent(gift.instanceId)}
+                        aria-label={`Remover ${gift.name}`}
+                        title="Remover da ficha"
+                        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-50 hover:text-red-700"
                       >
-                        <Flame className="h-3.5 w-3.5 text-brass-400" />
-                        <span>Invocar (+{gift.selectedPotency} Estresse)</span>
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
+
+                    <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-stone-600">
+                      {gift.description}
+                    </p>
                   </article>
                 ))}
               </div>
@@ -548,38 +284,36 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                 {specialtiesList.map((spec) => (
                   <article
                     key={spec.instanceId}
-                    className="flex flex-col justify-between rounded-xl border border-parchment-300 bg-white/90 p-3.5 shadow-sm"
+                    className="flex flex-col rounded-xl border border-parchment-300 bg-white/90 p-3.5 shadow-sm"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-md bg-argus-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-argus-900">
-                            Especialidade
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-argus-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-argus-900">
+                          Especialidade
+                        </span>
+                        {spec.isCustom && (
+                          <span className="rounded-md bg-parchment-200 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-stone-600">
+                            Personalizada
                           </span>
-                          {spec.isCustom && (
-                            <span className="rounded-md bg-parchment-200 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-stone-600">
-                              Personalizada
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveTalent(spec.instanceId)}
-                          aria-label={`Remover ${spec.name}`}
-                          title="Remover da ficha"
-                          className="rounded-lg p-1 text-stone-400 transition hover:bg-red-50 hover:text-red-700"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        )}
                       </div>
-
-                      <h3 className="mt-1.5 text-sm font-bold text-stone-900">
-                        {spec.name}
-                      </h3>
-                      <p className="mt-1 text-xs leading-relaxed text-stone-600">
-                        {spec.description}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveTalent(spec.instanceId)}
+                        aria-label={`Remover ${spec.name}`}
+                        title="Remover da ficha"
+                        className="rounded-lg p-1 text-stone-400 transition hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
+
+                    <h3 className="mt-1.5 text-sm font-bold text-stone-900">
+                      {spec.name}
+                    </h3>
+                    <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-stone-600">
+                      {spec.description}
+                    </p>
                   </article>
                 ))}
               </div>
@@ -594,6 +328,9 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsModalOpen(false);
+          }}
           aria-labelledby="modal-catalog-title"
         >
           <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-parchment-300 bg-parchment-50 shadow-2xl">
@@ -653,7 +390,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                       [
                         { id: 'all', label: 'Todos' },
                         { id: 'especialidade', label: 'Especialidades' },
-                        { id: 'dom', label: 'Dons / Paranormal' },
+                        { id: 'dom', label: 'Dons' },
                       ] as { id: CatalogFilter; label: string }[]
                     ).map((btn) => (
                       <button
@@ -709,15 +446,9 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                                 }`}
                               >
                                 {item.category === 'dom'
-                                  ? item.discipline ?? 'Dom / Paranormal'
+                                  ? item.discipline ?? 'Dom'
                                   : 'Especialidade'}
                               </span>
-
-                              {item.costLabel && (
-                                <span className="rounded-md bg-brass-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-brass-600">
-                                  {item.costLabel}
-                                </span>
-                              )}
 
                               {count > 0 && (
                                 <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
@@ -731,7 +462,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                             <h3 className="mt-1 text-sm font-bold text-stone-900">
                               {item.name}
                             </h3>
-                            <p className="mt-0.5 text-xs leading-relaxed text-stone-600">
+                            <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-stone-600">
                               {item.description}
                             </p>
                           </div>
@@ -806,50 +537,27 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                       className="w-full rounded-xl border border-parchment-300 bg-white px-3.5 py-2 text-sm font-medium text-stone-900 outline-none focus:border-argus-700"
                     >
                       <option value="especialidade">Especialidade comum</option>
-                      <option value="dom">Dom / Paranormal</option>
+                      <option value="dom">Dom</option>
                     </select>
                   </div>
                 </div>
 
                 {customCategory === 'dom' && (
-                  <div className="grid grid-cols-1 gap-4 rounded-xl border border-brass-400/35 bg-brass-100/30 p-3.5 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="custom-talent-discipline"
-                        className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-600"
-                      >
-                        Disciplina Mística
-                      </label>
-                      <input
-                        id="custom-talent-discipline"
-                        type="text"
-                        value={customDiscipline}
-                        onChange={(e) => setCustomDiscipline(e.target.value)}
-                        placeholder="Ex.: Clarividência, Cronomancia..."
-                        className="w-full rounded-xl border border-parchment-300 bg-white px-3 py-2 text-xs text-stone-900 outline-none focus:border-argus-700"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="custom-talent-stress"
-                        className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-600"
-                      >
-                        Custo em Estresse
-                      </label>
-                      <select
-                        id="custom-talent-stress"
-                        value={customStressRangeId}
-                        onChange={(e) => setCustomStressRangeId(e.target.value)}
-                        className="w-full rounded-xl border border-parchment-300 bg-white px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-argus-700"
-                      >
-                        {STRESS_RANGE_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div className="rounded-xl border border-brass-400/35 bg-brass-100/30 p-3.5">
+                    <label
+                      htmlFor="custom-talent-discipline"
+                      className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-600"
+                    >
+                      Disciplina Mística
+                    </label>
+                    <input
+                      id="custom-talent-discipline"
+                      type="text"
+                      value={customDiscipline}
+                      onChange={(e) => setCustomDiscipline(e.target.value)}
+                      placeholder="Ex.: Clarividência, Cronomancia..."
+                      className="w-full rounded-xl border border-parchment-300 bg-white px-3 py-2 text-xs text-stone-900 outline-none focus:border-argus-700"
+                    />
                   </div>
                 )}
 
@@ -858,7 +566,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                     htmlFor="custom-talent-desc"
                     className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider text-stone-500"
                   >
-                    Descrição dos Efeitos *
+                    Descrição narrativa *
                   </label>
                   <textarea
                     id="custom-talent-desc"
@@ -866,7 +574,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                     required
                     value={customDescription}
                     onChange={(e) => setCustomDescription(e.target.value)}
-                    placeholder="Descreva os bônus mecânicos, alcance, gatilhos ou efeitos por Potência..."
+                    placeholder="Descreva o efeito narrativo e as evoluções possíveis na Árvore de Habilidades..."
                     className="w-full resize-y rounded-xl border border-parchment-300 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-stone-800 outline-none focus:border-argus-700"
                   />
                 </div>
@@ -883,7 +591,7 @@ export const EspecialidadesTab: React.FC<EspecialidadesTabProps> = ({
                     type="submit"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-argus-900 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-argus-800"
                   >
-                    <Dices className="h-3.5 w-3.5 text-brass-400" />
+                    <Plus className="h-3.5 w-3.5 text-brass-400" />
                     <span>Criar e Adicionar à Ficha</span>
                   </button>
                 </div>

@@ -4,6 +4,7 @@ import type {
   FreehandStroke,
   TextAnnotation,
   TextToolConfig,
+  TokenLinkedCharacter,
 } from '../components/tactical-map/types';
 
 export type SceneMusicMode = 'KEEP' | 'DEFAULT' | 'TRACK' | 'NONE';
@@ -23,9 +24,31 @@ export interface SceneTokenInfo {
   size: number;
   isHidden: boolean;
   isLocked: boolean;
+  showVitalsToPlayers: boolean;
+  linkedCharacter?: TokenLinkedCharacter | null;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LinkedCharacterOption {
+  id: string;
+  characterId?: string | null;
+  name: string;
+  isNpc: boolean;
+  portraitUrl?: string;
+  hpCurrent: number;
+  hpMax: number;
+  stressCurrent: number;
+  stressMax: number;
+}
+
+export interface TokensVitalsUpdatedPayload {
+  characterId: string;
+  hpCurrent: number;
+  hpMax: number;
+  stressCurrent: number;
+  stressMax: number;
 }
 
 export interface SceneDrawingsData {

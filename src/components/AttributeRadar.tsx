@@ -68,13 +68,12 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
       const ocul = Math.min(5, (skills.occult ?? 0) + Math.round(attributes.INT * 0.5));
       const soc = Math.min(
         5,
-        Math.max(skills.persuasion ?? 0, skills.empathy ?? 0, skills.command ?? 0) +
+        Math.max(skills.persuasion ?? 0, skills.empathy ?? 0) +
           Math.round(attributes.PRE * 0.5)
       );
       const ofic = Math.min(
         5,
-        Math.max(skills.sleight ?? 0, skills.technology ?? 0) +
-          Math.round(((attributes.AGI + attributes.INT) / 2) * 0.45)
+        (skills.sleight ?? 0) + Math.round(attributes.INT * 0.5)
       );
       const vig = Math.min(5, (skills.endurance ?? 0) + Math.round(attributes.FOR * 0.5));
 
@@ -132,8 +131,8 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
           label: 'Ofícios',
           shortLabel: 'OFÍC',
           value: clampScale(ofic),
-          rawDisplay: `Nv. ${Math.max(skills.sleight ?? 0, skills.technology ?? 0)}`,
-          detail: `Ofícios/Tec.: Nv. ${Math.max(skills.sleight ?? 0, skills.technology ?? 0)}`,
+          rawDisplay: `Nv. ${skills.sleight ?? 0}`,
+          detail: `Ofícios: Nv. ${skills.sleight ?? 0}`,
         },
         {
           id: 'vigor',
@@ -268,7 +267,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
           <button
             type="button"
             onClick={() => setMode('attributes')}
-            className={`rounded-full px-2.5 py-1 font-mono font-semibold uppercase tracking-wider transition ${
+            className={`epi-touch rounded-full px-2.5 py-1 font-mono font-semibold uppercase tracking-wider transition ${
               mode === 'attributes'
                 ? 'bg-[#d99b38] text-[#0b0f0d]'
                 : 'text-zinc-300 hover:text-white'
@@ -285,7 +284,7 @@ export const AttributeRadar: React.FC<AttributeRadarProps> = ({
                 ? 'Visualizar perfil derivado das Perícias'
                 : 'Invista pontos em Perícias para visualizar o perfil'
             }
-            className={`rounded-full px-2.5 py-1 font-mono font-semibold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:text-stone-500 ${
+            className={`epi-touch rounded-full px-2.5 py-1 font-mono font-semibold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:text-stone-500 ${
               mode === 'profile'
                 ? 'bg-[#d99b38] text-[#0b0f0d]'
                 : 'text-zinc-300 hover:text-white'

@@ -30,6 +30,16 @@ export interface MapBackground {
   height: number;
 }
 
+export interface TokenLinkedCharacter {
+  id: string;
+  name: string;
+  isNpc: boolean;
+  hpCurrent?: number;
+  hpMax?: number;
+  stressCurrent?: number;
+  stressMax?: number;
+}
+
 export interface MapToken {
   id: string;
   name: string;
@@ -47,6 +57,8 @@ export interface MapToken {
   campaignCharacterId?: string | null;
   isHidden?: boolean;
   isLocked?: boolean;
+  showVitalsToPlayers?: boolean;
+  linkedCharacter?: TokenLinkedCharacter | null;
 }
 
 export interface TextAnnotation {

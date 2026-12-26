@@ -11,7 +11,6 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  UploadCloud,
   UserCheck,
 } from 'lucide-react';
 import { campaignConfig } from '../config/campaignConfig';
@@ -41,8 +40,6 @@ interface AgentHubProps {
   onSelectAgent: (agent: CharacterSheetState) => Promise<void>;
   /** Abre a ficha do personagem no catálogo para edição. */
   onEditAgent: (agent: CharacterSheetState) => void;
-  /** Envia um rascunho local para o backend. */
-  onPublishDraft?: (agent: CharacterSheetState) => Promise<void>;
   onCreateAgent: () => void;
   onDeleteAgent: (id: string) => Promise<void>;
   onDeleteCharacter?: (id: string) => Promise<void>;
@@ -54,7 +51,7 @@ interface AgentHubProps {
 
 /**
  * Aba "Personagem": catálogo/gerenciador de agentes desacoplado de campanha.
- * Cria, edita, ativa, publica rascunhos locais e remove fichas. Visual dark
+ * Cria, edita, ativa e remove fichas; rascunhos ficam apenas no localStorage.
  * editorial; a navegação global fica no AppShell.
  */
 export const AgentHub: React.FC<AgentHubProps> = ({
@@ -68,7 +65,6 @@ export const AgentHub: React.FC<AgentHubProps> = ({
   actionError,
   onSelectAgent,
   onEditAgent,
-  onPublishDraft,
   onCreateAgent,
   onDeleteAgent,
   onRetryConnection,
@@ -463,20 +459,6 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                       </span>
                       {!readOnly && agentId && (
                         <div className="flex shrink-0 items-center gap-0.5">
-                          {isDraft && onPublishDraft && !apiError && (
-                            <button
-                              type="button"
-                              title="Enviar rascunho aos arquivos da Agência"
-                              disabled={busyAgentId !== null}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void onPublishDraft(agent);
-                              }}
-                              className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.07] hover:text-brass-300 disabled:opacity-40 sm:h-8 sm:w-8"
-                            >
-                              <UploadCloud className="h-4 w-4" />
-                            </button>
-                          )}
                           <button
                             type="button"
                             title="Abrir ficha / editar personagem"
@@ -485,7 +467,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                               event.stopPropagation();
                               onEditAgent(agent);
                             }}
-                            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.07] hover:text-brass-300 disabled:opacity-40"
+                            className="epi-touch inline-flex items-center justify-center rounded-lg p-1.5 text-zinc-500 transition hover:bg-white/[0.07] hover:text-brass-300 disabled:opacity-40"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
@@ -497,7 +479,7 @@ export const AgentHub: React.FC<AgentHubProps> = ({
                               event.stopPropagation();
                               setConfirmDeleteId(agentId);
                             }}
-                            className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40 sm:h-8 sm:w-8"
+                            className="epi-touch flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40 sm:h-8 sm:w-8"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

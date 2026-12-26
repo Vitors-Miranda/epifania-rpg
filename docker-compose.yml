@@ -22,30 +22,18 @@ services:
       retries: 5
 
   # Mesa ao Vivo (API Express + Prisma). Exposta publicamente SÓ pelo cloudflared.
+  # Sobe por padrão com `docker compose up -d` (lê as variáveis de .env.mesa).
   backend:
     build:
       context: .
       dockerfile: server/Dockerfile
     container_name: epifania_backend
     restart: unless-stopped
-    profiles: ['mesa']
+    env_file:
+      - .env.mesa
     environment:
       NODE_ENV: production
       PORT: '3001'
-      DATABASE_URL: ${DATABASE_URL}
-      DIRECT_URL: ${DIRECT_URL}
-      MASTER_PASSWORD: ${MASTER_PASSWORD}
-      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
-      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
-      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
-      STORAGE_DRIVER: ${STORAGE_DRIVER:-r2}
-      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-      R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-argus-public}
-      R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-argus-private}
-      R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-https://cdn.seudominio.com}
       # Mantido para o modo STORAGE_DRIVER=local; em R2 os uploads vão para o bucket privado.
       UPLOADS_DIR: '/app/uploads'
     ports:
@@ -61,7 +49,9 @@ services:
     container_name: epifania_cloudflared
     restart: unless-stopped
     profiles: ['mesa']
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    env_file:
+      - .env.mesa
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - backend
 

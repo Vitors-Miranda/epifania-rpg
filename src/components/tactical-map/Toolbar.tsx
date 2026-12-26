@@ -141,7 +141,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           type="button"
           onClick={() => setCollapsed(false)}
           title="Mostrar ferramentas do Mestre"
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-100 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
+          className="epi-touch pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-100 shadow-2xl backdrop-blur-md transition hover:bg-zinc-800"
         >
           <PanelLeftOpen className="h-4 w-4 text-amber-400" />
           Ferramentas
@@ -156,7 +156,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* Barra Principal (linha de baixo do dock; submenus abrem para cima) */}
-      <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-white/10 bg-zinc-900/90 p-1 text-zinc-100 shadow-2xl backdrop-blur-md">
+      <div className="epi-map-toolbar pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-white/10 bg-zinc-900/90 p-1 text-zinc-100 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={() => setCollapsed(true)}

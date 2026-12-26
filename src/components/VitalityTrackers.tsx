@@ -122,8 +122,8 @@ const StepButton: React.FC<{
     aria-label={label}
     className={
       variant === 'dark'
-        ? 'flex h-7 w-7 items-center justify-center rounded-md border border-white/10 bg-white/[0.05] text-stone-200 transition hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-white/[0.02] disabled:text-stone-600'
-        : 'flex h-5 w-5 items-center justify-center rounded border border-[#b9a57e]/80 bg-[#f8f1e0] text-[#3a2c18] transition hover:border-[#8a5a22] disabled:cursor-not-allowed disabled:border-[#c9b99a] disabled:bg-transparent disabled:text-[#b3a488]'
+        ? 'epi-touch flex h-7 w-7 items-center justify-center rounded-md border border-white/10 bg-white/[0.05] text-stone-200 transition hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-white/[0.02] disabled:text-stone-600'
+        : 'epi-touch flex h-4 w-4 items-center justify-center rounded border border-[#b9a57e]/80 bg-[#f8f1e0] text-[#3a2c18] transition hover:border-[#8a5a22] disabled:cursor-not-allowed disabled:border-[#c9b99a] disabled:bg-transparent disabled:text-[#b3a488]'
     }
   >
     {children}
@@ -395,8 +395,8 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
   };
 
   const segmentBase = dark
-    ? 'relative h-3 min-w-[8px] flex-1 rounded-[3px] border transition-colors'
-    : 'relative h-2.5 min-w-[6px] flex-1 rounded-[2px] border transition-colors';
+    ? 'relative h-3 min-w-[8px] flex-1 overflow-hidden rounded-[3px] border transition-colors'
+    : 'relative h-2 min-w-[6px] flex-1 overflow-hidden rounded-[2px] border transition-colors';
 
   const emptySegment = dark
     ? 'border-white/[0.08] bg-white/[0.06] hover:bg-white/[0.14]'
@@ -406,24 +406,24 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
     `relative flex min-w-0 flex-col overflow-hidden transition-colors ${
       dark
         ? 'rounded-xl border bg-[#0e1210] p-3.5'
-        : 'rounded-lg border bg-[#f2e9d5]/45 p-2'
+        : 'rounded-lg border bg-[#f2e9d5]/45 p-1.5'
     } ${cardBorder(field)}`;
 
   const titleClass = dark
     ? 'text-sm font-medium text-stone-100'
-    : 'text-xs font-semibold text-[#3a2c18]';
+    : 'text-[11px] font-semibold leading-[14px] text-[#3a2c18]';
 
   const valueClass = dark
     ? 'font-mono text-2xl font-semibold leading-none tabular-nums text-stone-100'
-    : 'font-mono text-base font-semibold leading-none tabular-nums text-[#221910]';
+    : 'font-mono text-sm font-semibold leading-none tabular-nums text-[#221910]';
 
   const maxClass = dark
     ? 'font-mono text-sm text-stone-500 tabular-nums'
-    : 'font-mono text-[11px] text-[#7a6a52] tabular-nums';
+    : 'font-mono text-[10px] text-[#7a6a52] tabular-nums';
 
   const footerClass = dark
     ? 'mt-auto flex min-h-[18px] items-center pt-2 text-[11px] leading-[18px]'
-    : 'mt-auto flex min-h-[18px] items-center pt-1.5 text-[10px] leading-[18px]';
+    : 'mt-auto flex min-h-[13px] items-center pt-0.5 text-[9px] leading-[13px]';
 
   const badgeBase = dark
     ? 'shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none'
@@ -431,8 +431,8 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
 
   const trackClass = () =>
     dark
-      ? 'mt-3 flex items-stretch gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 rounded-sm'
-      : 'mt-2 flex items-stretch gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9a6f26]/45 rounded-sm';
+      ? 'epi-vital-slider mt-3 flex items-stretch gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 rounded-sm'
+      : 'epi-vital-slider mt-1 flex items-stretch gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9a6f26]/45 rounded-sm';
 
   const previewOutline = dark
     ? 'rgba(244,208,111,0.7)'
@@ -446,18 +446,24 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
     fill: string,
     preview: boolean
   ): React.CSSProperties | undefined => {
-    if (filled) return { backgroundColor: fill, borderColor: fill };
+    if (filled) return { backgroundColor: 'transparent', borderColor: fill };
     if (preview) {
       return { outline: `1px dashed ${previewOutline}`, outlineOffset: '-1px' };
     }
     return undefined;
   };
 
+  const segmentTransition = (index: number) => ({
+    duration: reduced ? 0 : 0.16,
+    delay: reduced ? 0 : Math.min(index, 6) * 0.022,
+    ease: [0.22, 1, 0.36, 1] as const,
+  });
+
   return (
     <MotionConfig reducedMotion="user">
       <div
         className={`grid min-w-0 ${
-          dark ? 'grid-cols-1 gap-4 lg:grid-cols-3' : 'grid-cols-1 gap-1.5'
+          dark ? 'grid-cols-1 gap-4 lg:grid-cols-3' : 'grid-cols-1 gap-1'
         } ${className}`}
       >
         {/* ============================ VIDA ============================ */}
@@ -483,7 +489,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </AnimatePresence>
 
           {/* Linha 1: cabeçalho */}
-          <div className="relative flex h-6 items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'h-6' : 'h-4'}`}>
             <span className={`inline-flex min-w-0 items-center gap-1.5 ${titleClass}`}>
               <HeartGlyph
                 broken={isDead}
@@ -497,7 +503,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </div>
 
           {/* Linha 2: valor e controles */}
-          <div className="relative mt-2 flex items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'mt-2' : 'mt-1'}`}>
             <div className="relative flex items-baseline gap-1">
               <span className={valueClass}>{current.health}</span>
               <span className={maxClass}>/ {maxHealth}</span>
@@ -569,7 +575,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
             onMouseLeave={() => setHover(null)}
             className={trackClass()}
           >
-            {Array.from({ length: maxHealth }, (_, i) => i + 1).map((k) => {
+            {Array.from({ length: maxHealth }, (_, i) => i + 1).map((k, i) => {
               const filled = k <= current.health;
               const preview =
                 hover?.field === 'health' && k <= hover.k && !filled;
@@ -592,17 +598,26 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
                     Boolean(preview)
                   )}
                   initial={false}
-                  animate={
-                    pulse
-                      ? { opacity: [0.72, 1, 0.72] }
-                      : { opacity: 1 }
-                  }
-                  transition={
-                    pulse
-                      ? { duration: 1.6, repeat: Infinity, ease: 'easeInOut' }
-                      : { duration: 0.2 }
-                  }
-                />
+                >
+                  <motion.span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-[2px]"
+                    style={{ backgroundColor: healthFill(critical) }}
+                    initial={false}
+                    animate={
+                      filled
+                        ? pulse
+                          ? { opacity: [0.72, 1, 0.72], scaleY: 1 }
+                          : { opacity: 1, scaleY: 1 }
+                        : { opacity: 0, scaleY: 0.55 }
+                    }
+                    transition={
+                      pulse
+                        ? { duration: 1.6, repeat: Infinity, ease: 'easeInOut' }
+                        : { opacity: segmentTransition(i), scaleY: segmentTransition(i) }
+                    }
+                  />
+                </motion.button>
               );
             })}
           </div>
@@ -656,7 +671,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </AnimatePresence>
 
           {/* Linha 1: cabeçalho (mesma altura dos demais) */}
-          <div className="relative flex h-6 items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'h-6' : 'h-4'}`}>
             <span className={`inline-flex min-w-0 items-center gap-1.5 ${titleClass}`}>
               <IronCrownGlyph
                 lit={stressAtLimit}
@@ -671,7 +686,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </div>
 
           {/* Linha 2: valor e controles */}
-          <div className="relative mt-2 flex items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'mt-2' : 'mt-1'}`}>
             <div className="relative flex items-baseline gap-1">
               <span className={valueClass}>{current.stress}</span>
               <span className={maxClass}>/ {maxStress}</span>
@@ -743,12 +758,12 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
             onMouseLeave={() => setHover(null)}
             className={trackClass()}
           >
-            {Array.from({ length: maxStress }, (_, i) => i + 1).map((k) => {
+            {Array.from({ length: maxStress }, (_, i) => i + 1).map((k, i) => {
               const filled = k <= current.stress;
               const preview =
                 hover?.field === 'stress' && k <= hover.k && !filled;
               return (
-                <button
+                <motion.button
                   key={k}
                   type="button"
                   tabIndex={-1}
@@ -762,7 +777,17 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
                     stressFill(k),
                     Boolean(preview)
                   )}
-                />
+                  initial={false}
+                >
+                  <motion.span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-[2px]"
+                    style={{ backgroundColor: stressFill(k) }}
+                    initial={false}
+                    animate={{ opacity: filled ? 1 : 0, scaleY: filled ? 1 : 0.55 }}
+                    transition={segmentTransition(i)}
+                  />
+                </motion.button>
               );
             })}
           </div>
@@ -823,7 +848,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </AnimatePresence>
 
           {/* Linha 1: cabeçalho */}
-          <div className="relative flex h-6 items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'h-6' : 'h-4'}`}>
             <span className={`inline-flex min-w-0 items-center gap-1.5 ${titleClass}`}>
               <EyeGlyph
                 className={`h-4 w-4 shrink-0 ${headerIconClass('sanity')}`}
@@ -836,7 +861,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
           </div>
 
           {/* Linha 2: valor e controles */}
-          <div className="relative mt-2 flex items-center justify-between gap-2">
+          <div className={`relative flex items-center justify-between gap-2 ${dark ? 'mt-2' : 'mt-1'}`}>
             <div className="relative flex items-baseline gap-1">
               <span className={valueClass}>{current.sanity}</span>
               <span className={maxClass}>/ {maxSanity}</span>
@@ -908,7 +933,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
             onMouseLeave={() => setHover(null)}
             className={trackClass()}
           >
-            {Array.from({ length: maxSanity }, (_, i) => i + 1).map((k) => {
+            {Array.from({ length: maxSanity }, (_, i) => i + 1).map((k, i) => {
               const filled = k <= current.sanity;
               const preview =
                 hover?.field === 'sanity' && k <= hover.k && !filled;
@@ -917,7 +942,7 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
                 getAnomalyExposure(k, maxSanity).level !==
                   getAnomalyExposure(k - 1, maxSanity).level;
               return (
-                <button
+                <motion.button
                   key={k}
                   type="button"
                   tabIndex={-1}
@@ -933,7 +958,17 @@ export const VitalityTrackers: React.FC<VitalityTrackersProps> = ({
                     sanityFill(k),
                     Boolean(preview)
                   )}
-                />
+                  initial={false}
+                >
+                  <motion.span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 rounded-[2px]"
+                    style={{ backgroundColor: sanityFill(k) }}
+                    initial={false}
+                    animate={{ opacity: filled ? 1 : 0, scaleY: filled ? 1 : 0.55 }}
+                    transition={segmentTransition(i)}
+                  />
+                </motion.button>
               );
             })}
           </div>

@@ -8,8 +8,10 @@ export type TalentCategory = 'especialidade' | 'dom';
 
 export type EquipmentCategory =
   | 'Armas'
+  | 'Equipamentos'
+  /** Reservado para reativação futura; fora da loja ativa do criador. */
   | 'Armaduras'
-  | 'Investigação e Sobrevivência';
+  | 'Outro';
 
 export interface EquipmentStats {
   bonus?: string;
@@ -43,10 +45,14 @@ export interface CatalogTalent {
   name: string;
   category: TalentCategory;
   discipline?: string;
+  /** Custo fixo de Estresse (Dons). */
   costLabel?: string;
+  /** Custo fixo em Estresse (Dons). minCost e maxCost têm o mesmo valor. */
   minCost?: number;
   maxCost?: number;
   maxStacks?: number;
+  /** Custo em vagas no teto de talentos (padrao 1). */
+  slotCost?: number;
   description: string;
   isCustom?: boolean;
 }
@@ -61,6 +67,8 @@ export interface AcquiredTalent {
   minCost: number;
   maxCost: number;
   selectedPotency: number;
+  /** Custo em vagas no teto de talentos (padrao 1). */
+  slotCost?: number;
   description: string;
   isCustom?: boolean;
 }
@@ -98,6 +106,10 @@ export interface CharacterIdentity {
 
 export interface CharacterSheetState {
   id?: string;
+  /** complete | draft (draft = rascunho local no localStorage, nunca no servidor). */
+  status?: 'complete' | 'draft';
+  /** Saldo de pontos da Arvore de Habilidades (narrativa). */
+  skillPoints?: number;
   /** Instância de campanha: NPC/criatura (não jogável). */
   isNpc?: boolean;
   /** Instância de campanha: personagem do catálogo que originou a cópia. */
@@ -115,6 +127,8 @@ export interface CharacterSheetState {
   moneySpent: number;
   current: CurrentSessionState;
   lastSavedAt: string;
+  /** Avisos do servidor sobre nodos iniciais mantidos na Arvore de Habilidades. */
+  skillTreeWarnings?: string[];
 }
 
 export type HealthStatus = 'Saudável' | 'Ferido' | 'Crítico / Quebrado';
@@ -125,6 +139,7 @@ export type NavTabId =
   | 'ficha'
   | 'atributos'
   | 'especialidades'
+  | 'habilidades'
   | 'equipamento'
   | 'inventario'
   | 'identidade'
@@ -143,8 +158,6 @@ export interface RollRequest {
   equipmentDice: number;
   allowPush: boolean;
   autoRoll?: boolean;
-  isDomInvocation?: boolean;
-  stressSpent?: number;
 }
 
 export interface CharacterContextSummary {

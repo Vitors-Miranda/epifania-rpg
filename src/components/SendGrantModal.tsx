@@ -79,9 +79,7 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
   const [itemId, setItemId] = useState('');
   const [itemQty, setItemQty] = useState(1);
   const [customName, setCustomName] = useState('');
-  const [customCategory, setCustomCategory] = useState(
-    'Investigação e Sobrevivência'
-  );
+  const [customCategory, setCustomCategory] = useState('Equipamentos');
   const [customWeight, setCustomWeight] = useState(0);
   const [customDescription, setCustomDescription] = useState('');
   const [message, setMessage] = useState('');
@@ -460,10 +458,8 @@ export const SendGrantModal: React.FC<SendGrantModalProps> = ({
                       onChange={(e) => setCustomCategory(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-parchment-300 bg-white px-3 py-2 text-sm focus:border-argus-700 focus:outline-none"
                     >
-                      <option>Investigacão e Sobrevivência</option>
-                      <option>Investigação e Sobrevivência</option>
                       <option>Armas</option>
-                      <option>Armaduras</option>
+                      <option>Equipamentos</option>
                     </select>
                   </label>
                   <div className="grid grid-cols-2 gap-3">

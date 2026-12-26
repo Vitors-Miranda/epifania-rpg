@@ -16,14 +16,14 @@ interface PointCounterProps {
  * Micro-pulso discreto quando o valor muda e feedback visual ao zerar o
  * orçamento ou estourar o limite.
  */
-export const PointCounter: React.FC<PointCounterProps> = ({
+export const PointCounter: React.FC<PointCounterProps> = React.memo(function PointCounter({
   label,
   used,
   total,
   mode = 'balance',
   hint,
   className = '',
-}) => {
+}) {
   const remaining = total - used;
   const exceeded = remaining < 0;
   const complete = mode === 'balance' ? remaining === 0 : used > 0 && !exceeded;
@@ -104,4 +104,4 @@ export const PointCounter: React.FC<PointCounterProps> = ({
       </div>
     </div>
   );
-};
+});

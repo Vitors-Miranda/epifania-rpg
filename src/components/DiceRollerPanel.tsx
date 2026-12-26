@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
-  AlertTriangle,
   Dices,
   Flame,
   Minus,
@@ -24,7 +23,6 @@ interface DiceRollerPanelProps {
   pride: string;
   prideUsedInSession: boolean;
   onPushRoll: (stressAdded: number) => void;
-  onDomHazardSanityLoss: () => void;
   onUsePride: () => void;
 }
 
@@ -34,8 +32,6 @@ interface RollResult {
   pushAddedStress: boolean;
   prideBonusApplied: boolean;
   allowPush: boolean;
-  isDomInvocation: boolean;
-  domHazardLostSanity: boolean;
 }
 
 type TrayMode = '3d' | '2d';
@@ -43,7 +39,6 @@ type TrayMode = '3d' | '2d';
 interface PendingTrayMeta {
   kind: 'roll' | 'push';
   allowPush: boolean;
-  isDomInvocation: boolean;
 }
 
 function rollD6(): number {
@@ -66,7 +61,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
   pride,
   prideUsedInSession,
   onPushRoll,
-  onDomHazardSanityLoss,
   onUsePride,
 }) => {
   const [freeMode, setFreeMode] = useState(false);
@@ -109,7 +103,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       keepSixesFrom?: number[];
       pushed?: boolean;
       allowPush?: boolean;
-      isDomInvocation?: boolean;
     }
   ) => {
     const safeCount = Math.max(1, count);
@@ -121,9 +114,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       : Array.from({ length: safeCount }, rollD6);
 
     const hasOneOnPush = Boolean(options?.pushed && finalDice.includes(1));
-    const hasOneOnDom = Boolean(
-      options?.isDomInvocation && finalDice.includes(1)
-    );
 
     setResult({
       dice: options?.keepSixesFrom
@@ -133,8 +123,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       pushAddedStress: false,
       prideBonusApplied: false,
       allowPush: options?.allowPush ?? true,
-      isDomInvocation: Boolean(options?.isDomInvocation),
-      domHazardLostSanity: false,
     });
 
     intervalRef.current = window.setInterval(() => {
@@ -159,15 +147,10 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
         pushAddedStress: hasOneOnPush,
         prideBonusApplied: false,
         allowPush: options?.allowPush ?? true,
-        isDomInvocation: Boolean(options?.isDomInvocation),
-        domHazardLostSanity: hasOneOnDom,
       });
 
       if (options?.pushed) {
         onPushRoll(hasOneOnPush ? 1 : 0);
-      }
-      if (hasOneOnDom) {
-        onDomHazardSanityLoss();
       }
     }, 420);
   };
@@ -191,8 +174,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                 dice: values,
                 pushed: true,
                 pushAddedStress: hasOne,
-                domHazardLostSanity: false,
-                isDomInvocation: false,
                 allowPush: meta.allowPush,
               }
             : {
@@ -201,8 +182,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                 pushAddedStress: hasOne,
                 prideBonusApplied: false,
                 allowPush: meta.allowPush,
-                isDomInvocation: false,
-                domHazardLostSanity: false,
               }
         );
         onPushRoll(hasOne ? 1 : 0);
@@ -210,19 +189,13 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       }
 
       if (meta?.kind === 'roll') {
-        const hasOneDom = meta.isDomInvocation && values.includes(1);
         setResult({
           dice: values,
           pushed: false,
           pushAddedStress: false,
           prideBonusApplied: false,
           allowPush: meta.allowPush,
-          isDomInvocation: meta.isDomInvocation,
-          domHazardLostSanity: hasOneDom,
         });
-        if (hasOneDom) {
-          onDomHazardSanityLoss();
-        }
         return;
       }
 
@@ -236,12 +209,10 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
               pushAddedStress: false,
               prideBonusApplied: false,
               allowPush: true,
-              isDomInvocation: false,
-              domHazardLostSanity: false,
             }
       );
     },
-    [onPushRoll, onDomHazardSanityLoss]
+    [onPushRoll]
   );
 
   const handleTrayRollingChange = useCallback((rolling: boolean) => {
@@ -259,7 +230,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
     count: number,
     options?: {
       allowPush?: boolean;
-      isDomInvocation?: boolean;
     }
   ) => {
     const safeCount = Math.max(1, count);
@@ -269,7 +239,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       pendingMetaRef.current = {
         kind: 'roll',
         allowPush: options?.allowPush ?? true,
-        isDomInvocation: Boolean(options?.isDomInvocation),
       };
       setResult(null);
       setTrayDice(null);
@@ -278,7 +247,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
     }
     triggerAnimatedRoll(safeCount, {
       allowPush: options?.allowPush,
-      isDomInvocation: options?.isDomInvocation,
     });
   };
 
@@ -334,7 +302,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       const total = Math.max(1, rollRequest.baseDice + rollRequest.equipmentDice);
       triggerRoll(6, total, {
         allowPush: rollRequest.allowPush,
-        isDomInvocation: rollRequest.isDomInvocation,
       });
     } else {
       setResult(null);
@@ -357,14 +324,12 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
     if (freeMode) {
       triggerRoll(6, freeDiceCount, {
         allowPush: true,
-        isDomInvocation: false,
       });
       return;
     }
     if (!rollRequest) return;
     triggerRoll(6, totalPool, {
       allowPush: rollRequest.allowPush,
-      isDomInvocation: rollRequest.isDomInvocation,
     });
   };
 
@@ -375,7 +340,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       pendingMetaRef.current = {
         kind: 'push',
         allowPush: result.allowPush,
-        isDomInvocation: false,
       };
       trayRef.current.pushMisses();
       return;
@@ -385,7 +349,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
       keepSixesFrom: result.dice,
       pushed: true,
       allowPush: result.allowPush,
-      isDomInvocation: false,
     });
   };
 
@@ -532,8 +495,8 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
         <div className="rounded-xl border border-dashed border-parchment-300 bg-parchment-100/60 px-3 py-4 text-center">
           <p className="text-xs font-medium text-stone-700">
             Clique em um <strong>Atributo</strong>, <strong>Perícia</strong>,{' '}
-            <strong>Atacar</strong>, <strong>Absorver</strong> ou{' '}
-            <strong>Invocar</strong> para montar a parada.
+            <strong>Atacar</strong> ou <strong>Absorver</strong> para montar a
+            parada.
           </p>
         </div>
       ) : (
@@ -543,15 +506,9 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
               <span className="truncate text-xs font-semibold text-stone-900">
                 {rollRequest.label}
               </span>
-              {rollRequest.isDomInvocation ? (
-                <span className="shrink-0 rounded-md bg-brass-500 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                  Rolagem de Dom
-                </span>
-              ) : (
-                <span className="shrink-0 rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[11px] font-bold text-parchment-50">
-                  {totalPool}d6
-                </span>
-              )}
+              <span className="shrink-0 rounded-md bg-argus-900 px-2 py-0.5 font-mono text-[11px] font-bold text-parchment-50">
+                {totalPool}d6
+              </span>
             </div>
 
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -657,12 +614,7 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
 
             {!busy && (
               <div>
-                {result.isDomInvocation && onesCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-800">
-                    <AlertTriangle className="h-3 w-3" />
-                    Azar no Dom (−1 Sanidade)
-                  </span>
-                ) : result.pushed && result.pushAddedStress ? (
+                {result.pushed && result.pushAddedStress ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-800">
                     <AlertOctagon className="h-3 w-3" />
                     {onesCount}× "1" (+1 Estresse)
@@ -698,16 +650,6 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
             </div>
           )}
 
-          {result.domHazardLostSanity && !busy && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-100 px-2.5 py-1.5 text-[11px] font-semibold text-red-900">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-700" />
-              <span>
-                Azar na Rolagem de Dom (resultado 1): perda direta de{' '}
-                <strong>−1 Sanidade</strong>!
-              </span>
-            </div>
-          )}
-
           {result.pushed && !busy && (
             <p className="font-mono text-[10px] text-stone-500">
               {result.pushAddedStress
@@ -735,9 +677,7 @@ export const DiceRollerPanel: React.FC<DiceRollerPanelProps> = ({
                 disabled
                 className="flex-1 cursor-not-allowed rounded-xl border border-parchment-200 bg-parchment-100 px-3 py-1.5 text-center font-mono text-[10px] text-stone-500 opacity-75"
               >
-                {result.isDomInvocation
-                  ? 'Rolagem de Dom: Forçar Rolagem desabilitado'
-                  : 'Rolagem de proteção: Forçar desabilitado'}
+                Rolagem de proteção: Forçar desabilitado
               </button>
             )}
 

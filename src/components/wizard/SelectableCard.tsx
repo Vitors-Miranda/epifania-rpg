@@ -4,6 +4,8 @@ import { Check } from 'lucide-react';
 interface SelectableCardProps {
   selected?: boolean;
   disabled?: boolean;
+  /** Diferencia visualmente Dons (glow/roxo-escuro) de Especialidades (neutro). */
+  tone?: 'default' | 'especialidade' | 'dom';
   onSelect: () => void;
   /** Rótulo principal do card (título). */
   title: string;
@@ -22,9 +24,10 @@ interface SelectableCardProps {
  * hover com elevação contida (CSS .epi-hover-card), destaque âmbar quando
  * selecionado e micro-pulso na seleção.
  */
-export const SelectableCard: React.FC<SelectableCardProps> = ({
+export const SelectableCard: React.FC<SelectableCardProps> = React.memo(function SelectableCard({
   selected = false,
   disabled = false,
+  tone = 'default',
   onSelect,
   title,
   eyebrow,
@@ -32,7 +35,14 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
   meta,
   actionLabel,
   className = '',
-}) => {
+}) {
+  const toneClasses =
+    tone === 'dom'
+      ? 'border-[#8b6bc7]/40 bg-gradient-to-br from-[#1c1430]/90 via-[#151021]/90 to-[#100d18]/90 shadow-[0_0_22px_-8px_rgba(139,107,199,0.55)] hover:border-[#8b6bc7]/65'
+      : tone === 'especialidade'
+        ? 'border-white/[0.08] bg-white/[0.02] shadow-none hover:bg-white/[0.04]'
+        : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.04]';
+
   return (
     <div
       role="button"
@@ -52,7 +62,7 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
       className={`epi-hover-card epi-hover-card--sm group relative flex h-auto min-h-fit shrink-0 flex-col justify-between overflow-hidden rounded-xl border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brass-400/50 ${
         selected
           ? 'border-brass-400/70 bg-brass-500/[0.08] ring-1 ring-brass-400/25'
-          : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.04]'
+          : toneClasses
       } ${disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'} ${
         selected ? 'epi-pulse' : ''
       } ${className}`}
@@ -100,4 +110,4 @@ export const SelectableCard: React.FC<SelectableCardProps> = ({
       )}
     </div>
   );
-};
+});

@@ -41,9 +41,10 @@ type CategoryFilter = 'Todos os tipos' | EquipmentCategory;
 const CATEGORY_OPTIONS: CategoryFilter[] = [
   'Todos os tipos',
   'Armas',
-  'Armaduras',
-  'Investigação e Sobrevivência',
+  'Equipamentos',
 ];
+/** Armaduras ficam reservadas para reativação futura; fora da loja ativa. */
+const ACTIVE_STORE_CATEGORIES = new Set(['Armas', 'Equipamentos']);
 
 function formatWeight(w: number): string {
   return Number.isInteger(w) ? String(w) : w.toFixed(2).replace(/\.?0+$/, '');
@@ -78,9 +79,8 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customDesc, setCustomDesc] = useState('');
-  const [customCategory, setCustomCategory] = useState<EquipmentCategory>(
-    'Investigação e Sobrevivência'
-  );
+  const [customCategory, setCustomCategory] =
+    useState<EquipmentCategory>('Equipamentos');
   const [customWeight, setCustomWeight] = useState('0.5');
   const [customPrice, setCustomPrice] = useState('50');
   const [customBonus, setCustomBonus] = useState('');
@@ -143,6 +143,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allCatalogItems.filter((item) => {
+      if (!ACTIVE_STORE_CATEGORIES.has(item.category)) return false;
       if (
         categoryFilter !== 'Todos os tipos' &&
         item.category !== categoryFilter
@@ -812,6 +813,9 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-custom-item-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsCustomModalOpen(false);
+          }}
         >
           <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-parchment-300 bg-[#F7F5EE] shadow-2xl">
             <div className="flex items-center justify-between border-b border-parchment-300 bg-parchment-100 px-5 py-4">
@@ -830,7 +834,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                 type="button"
                 onClick={() => setIsCustomModalOpen(false)}
                 aria-label="Fechar modal"
-                className="rounded-xl p-1.5 text-stone-500 hover:bg-parchment-200"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-stone-500 hover:bg-parchment-200"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -875,10 +879,7 @@ export const EquipamentoTab: React.FC<EquipamentoTabProps> = ({
                     className="w-full rounded-xl border border-parchment-300 bg-white px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-[#1D3126]"
                   >
                     <option value="Armas">Armas</option>
-                    <option value="Armaduras">Armaduras</option>
-                    <option value="Investigação e Sobrevivência">
-                      Investigação e Sobrevivência
-                    </option>
+                    <option value="Equipamentos">Equipamentos</option>
                   </select>
                 </div>
               </div>

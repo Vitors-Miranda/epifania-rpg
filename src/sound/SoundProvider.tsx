@@ -265,6 +265,8 @@ const DEFAULT_SYSTEM_AUDIO: SystemAudioState = {
 interface HudSoundContextValue {
   play: (name: SfxName) => void;
   playClueReveal: () => void;
+  /** Pulso curto de bloqueio gerado via Web Audio API (sem arquivo externo). */
+  playBlocked: () => void;
   muted: boolean;
   toggleMuted: () => void;
   musicVolume: number;
@@ -285,6 +287,7 @@ interface HudSoundContextValue {
 const HudSoundContext = createContext<HudSoundContextValue>({
   play: () => {},
   playClueReveal: () => {},
+  playBlocked: () => {},
   muted: true,
   toggleMuted: () => {},
   musicVolume: DEFAULT_PREFS.musicVolume,
@@ -350,6 +353,8 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
   /* --------------------------------- SFX ---------------------------------- */
 
   const lastPlayedRef = useRef<Record<string, number>>({});
+  const blockedCtxRef = useRef<AudioContext | null>(null);
+  const lastBlockedRef = useRef(0);
 
   const startAudio = useCallback(
     (src: string, volume: number, rate: number, onFail?: () => void) => {
@@ -420,6 +425,52 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
   const playClueReveal = useCallback(() => {
     play('clueReveal');
   }, [play]);
+
+  const playBlocked = useCallback(() => {
+    const p = prefsRef.current;
+    if (p.muted || p.sfxMuted || p.sfxVolume <= 0) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - lastBlockedRef.current < 160) return;
+    lastBlockedRef.current = now;
+    try {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      let ctx = blockedCtxRef.current;
+      if (!ctx || ctx.state === 'closed') {
+        ctx = new Ctor();
+        blockedCtxRef.current = ctx;
+      }
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => undefined);
+      }
+      const t0 = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(196, t0);
+      osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.15);
+      const peak = Math.max(0.0002, 0.07 * clamp01(p.sfxVolume));
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.18);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // contexto já encerrado
+        }
+      };
+    } catch {
+      // Web Audio bloqueado ou indisponível: segue sem som
+    }
+  }, []);
 
   // Delegação global de HUD (hover intent + cliques explícitos).
   useEffect(() => {
@@ -786,6 +837,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
     () => ({
       play,
       playClueReveal,
+      playBlocked,
       muted: prefs.muted,
       toggleMuted,
       musicVolume: prefs.musicVolume,
@@ -805,6 +857,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({
     [
       play,
       playClueReveal,
+      playBlocked,
       prefs,
       toggleMuted,
       setMusicVolume,

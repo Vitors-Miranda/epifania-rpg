@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronUp,
   CloudFog,
   Copy,
   Eye,
   EyeOff,
+  Link2,
   Loader2,
   Lock,
   LockOpen,
@@ -12,11 +14,14 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Unlink,
   Users,
   X,
 } from 'lucide-react';
 import type { MasterScenesController } from './useMasterScenes';
+import type { MapToken } from './types';
 import type { SceneMusicMode } from '../../types/scene';
+import { calculateDerivedMaximums } from '../../utils/yzeCalculations';
 import { DeskSlide } from '../motion/MotionPrimitives';
 import { SkeletonGroup, SkeletonImage } from '../ui/Skeleton';
 import { SceneRowSkeleton } from '../ui/LoadingSkeletons';
@@ -39,7 +44,53 @@ const inputClass =
   'w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus:border-brass-400/50 focus:outline-none';
 
 const iconButton =
-  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7';
+
+const mobileField =
+  'min-h-[40px] w-full rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-base text-zinc-100 focus:border-brass-400/50 focus:outline-none sm:min-h-0 sm:px-2 sm:py-1 sm:text-[11px]';
+
+function isAutoTokenName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  if (['NPC', 'Investigador', 'Objeto', 'Sem nome'].includes(trimmed)) return true;
+  return /^(NPC|Token)\s+\d+$/.test(trimmed);
+}
+
+function sheetVitals(sheet: {
+  attributes: { FOR: number; AGI: number; INT: number; PRE: number };
+  current: { health: number; stress: number };
+}) {
+  const derived = calculateDerivedMaximums(sheet.attributes);
+  const hpMax = Math.max(1, derived.maxHealth);
+  const stressMax = Math.max(1, derived.maxStress);
+  const hpCurrent = Math.min(hpMax, Math.max(0, sheet.current.health));
+  const stressCurrent = Math.min(stressMax, Math.max(0, sheet.current.stress));
+  return { hpCurrent, hpMax, stressCurrent, stressMax };
+}
+
+/** Mini barras compactas para a pre-visualizacao no seletor do Mestre. */
+function VitalsPreviewBar({
+  current,
+  max,
+  tone,
+}: {
+  current: number;
+  max: number;
+  tone: 'hp' | 'stress';
+}) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (current / max) * 100)) : 0;
+  return (
+    <div
+      className="h-1.5 w-full overflow-hidden rounded-full border border-brass-400/25 bg-black/60"
+      aria-hidden
+    >
+      <div
+        className={`h-full rounded-full ${tone === 'hp' ? 'bg-[#b83a3a]' : 'bg-[#cfa336]'}`}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
 
 export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
   controller,
@@ -65,8 +116,22 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
     addCharacterToken,
     summonParty,
     updateToken,
+    setTokenCharacter,
+    setTokenVitalsVisibility,
     removeToken,
   } = controller;
+
+  const [editingTokenId, setEditingTokenId] = useState<string | null>(null);
+  const [useIdentityForToken, setUseIdentityForToken] = useState(false);
+
+  const linkedSheetForToken = (token: MapToken) =>
+    campaignChars.find((c) => c.id === token.campaignCharacterId) ??
+    campaignChars.find(
+      (c) =>
+        Boolean(c.sourceCharacterId) &&
+        c.sourceCharacterId === token.characterId
+    ) ??
+    null;
 
   const editingScene = useMemo(
     () => scenes.find((s) => s.id === editingSceneId) ?? null,
@@ -509,11 +574,33 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
                 acima.
               </p>
             )}
-            {tokens.map((token) => (
+            {tokens.map((token) => {
+              const linkedSheet = linkedSheetForToken(token);
+              const linkedSummary = linkedSheet
+                ? {
+                    name: labelOf(linkedSheet),
+                    isNpc: linkedSheet.isNpc,
+                    ...sheetVitals(linkedSheet),
+                  }
+                : token.linkedCharacter
+                  ? {
+                      name: token.linkedCharacter.name,
+                      isNpc: token.linkedCharacter.isNpc,
+                      hpCurrent: token.linkedCharacter.hpCurrent ?? 0,
+                      hpMax: token.linkedCharacter.hpMax ?? 0,
+                      stressCurrent: token.linkedCharacter.stressCurrent ?? 0,
+                      stressMax: token.linkedCharacter.stressMax ?? 0,
+                    }
+                  : null;
+              const isEditing = editingTokenId === token.id;
+              const canUseIdentity =
+                !token.imageUrl || isAutoTokenName(token.name);
+              return (
               <div
                 key={token.id}
-                className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1.5"
+                className="rounded-lg border border-white/10 bg-white/[0.02]"
               >
+              <div className="flex items-center gap-2 px-2 py-1.5">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40">
                   {token.imageUrl ? (
                     <SkeletonImage
@@ -531,12 +618,35 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
                   <span className="block truncate text-[11px] font-semibold text-zinc-100">
                     {token.name}
                   </span>
-                  <span className="font-mono text-[8px] uppercase tracking-wider text-zinc-500">
+                  <span className="block truncate font-mono text-[8px] uppercase tracking-wider text-zinc-500">
                     {token.kind ?? 'NPC'}
                     {token.isHidden ? ' • oculto' : ''}
                     {token.isLocked ? ' • travado' : ''}
+                    {linkedSummary ? ` • ${linkedSummary.name}` : ''}
                   </span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTokenId((curr) =>
+                      curr === token.id ? null : token.id
+                    );
+                    setUseIdentityForToken(false);
+                  }}
+                  title="Vincular personagem (Vida e Estresse)"
+                  aria-expanded={isEditing}
+                  className={`${iconButton} ${
+                    isEditing || linkedSummary
+                      ? 'border-brass-400/60 text-brass-200'
+                      : ''
+                  }`}
+                >
+                  {isEditing ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -582,7 +692,154 @@ export const MasterSceneDrawer: React.FC<MasterSceneDrawerProps> = ({
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
-            ))}
+              {isEditing && (
+                <div className="space-y-2 border-t border-white/10 px-2.5 pb-2.5 pt-2">
+                  <label className="block">
+                    <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Personagem vinculado
+                    </span>
+                    <select
+                      value={linkedSheet?.id ?? ''}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        const sheet = campaignChars.find(
+                          (c) => c.id === value
+                        );
+                        void setTokenCharacter(token.id, value || null, {
+                          showVitalsToPlayers:
+                            token.showVitalsToPlayers ?? true,
+                          useCharacterIdentity:
+                            useIdentityForToken && Boolean(sheet),
+                        });
+                        if (!value) setUseIdentityForToken(false);
+                      }}
+                      className={`mt-1 ${mobileField}`}
+                    >
+                      <option value="" className="bg-zinc-900">
+                        Nenhum (token livre)
+                      </option>
+                      <optgroup label="Investigadores">
+                        {players.map((c) => (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            className="bg-zinc-900"
+                          >
+                            {labelOf(c)}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="NPCs">
+                        {npcs.map((c) => (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            className="bg-zinc-900"
+                          >
+                            {labelOf(c)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </label>
+
+                  {linkedSummary ? (
+                    <div className="rounded-md border border-white/10 bg-black/30 px-2 py-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-[11px] font-semibold text-zinc-100">
+                          {linkedSummary.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-[8px] uppercase tracking-wider text-brass-300/90">
+                          {linkedSummary.isNpc ? 'NPC' : 'Investigador'}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 space-y-1">
+                        <VitalsPreviewBar
+                          current={linkedSummary.hpCurrent}
+                          max={linkedSummary.hpMax}
+                          tone="hp"
+                        />
+                        <VitalsPreviewBar
+                          current={linkedSummary.stressCurrent}
+                          max={linkedSummary.stressMax}
+                          tone="stress"
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <p className="font-mono text-[9px] text-zinc-400">
+                          Vida {linkedSummary.hpCurrent}/{linkedSummary.hpMax} • Estresse{' '}
+                          {linkedSummary.stressCurrent}/{linkedSummary.stressMax}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void setTokenCharacter(token.id, null);
+                            setUseIdentityForToken(false);
+                          }}
+                          className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:border-rose-400/50 hover:text-rose-200 sm:min-h-[26px]"
+                        >
+                          <Unlink className="h-3 w-3" /> Desvincular
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="rounded-md border border-dashed border-white/10 px-2 py-1.5 text-[10px] leading-snug text-zinc-500">
+                      Token livre: nenhuma barra é exibida no mapa.
+                    </p>
+                  )}
+
+                  {canUseIdentity && linkedSheet && (
+                    <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-base text-zinc-200 sm:min-h-0 sm:text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={useIdentityForToken}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setUseIdentityForToken(checked);
+                          if (checked && linkedSheet?.id) {
+                            void setTokenCharacter(token.id, linkedSheet.id, {
+                              showVitalsToPlayers:
+                                token.showVitalsToPlayers ?? true,
+                              useCharacterIdentity: true,
+                            });
+                          }
+                        }}
+                        className="h-4 w-4 shrink-0 accent-brass-400"
+                      />
+                      Usar nome e retrato do personagem
+                    </label>
+                  )}
+                  {canUseIdentity && linkedSheet && (
+                    <p className="text-[9px] leading-snug text-zinc-500">
+                      Marque para preencher o token com o nome e o retrato do
+                      personagem vinculado. Tokens já personalizados não são
+                      alterados automaticamente.
+                    </p>
+                  )}
+
+                  <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-md border border-white/10 bg-white/[0.02] px-2 py-1.5 text-base text-zinc-200 sm:min-h-0 sm:text-[11px]">
+                    <span>Exibir barras para jogadores</span>
+                    <input
+                      type="checkbox"
+                      checked={token.showVitalsToPlayers ?? true}
+                      onChange={(e) =>
+                        void setTokenVitalsVisibility(
+                          token.id,
+                          e.target.checked
+                        )
+                      }
+                      className="h-4 w-4 shrink-0 accent-brass-400"
+                    />
+                  </label>
+                  <p className="text-[9px] leading-snug text-zinc-500">
+                    Acima do token: Vida em vermelho fosco e Estresse em âmbar.
+                    Desligado, somente o Mestre vê as barras.
+                  </p>
+                </div>
+              )}
+              </div>
+              );
+            })}
             <p className="flex items-center gap-1 pt-1 text-[10px] text-zinc-500">
               <Check className="h-3 w-3 shrink-0 text-emerald-400" />
               Remover um token nunca apaga a ficha do personagem.

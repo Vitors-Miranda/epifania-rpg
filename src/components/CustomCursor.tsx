@@ -10,13 +10,8 @@ const TEXT_SELECTOR =
 
 /**
  * Cursor personalizado da Agência Argus (4px + anel 18px).
- *
- * - Renderizado em portal no document.body (não sofre transform/filter de antepassados).
- * - Contentores externos posicionados só com translate3d(clientX, clientY, 0).
- * - Elementos visuais internos absolutos com translate(-50%, -50%) → centro exato no ponteiro.
- * - Ponto 1:1 instantâneo; anel segue com lerp 0.35 (desligado com reduced motion).
- * - Em campos de texto o cursor nativo (cursor: text) aparece e o anel desaparece.
- * - Desativado em dispositivos touch/coarse.
+ * O loop requestAnimationFrame só roda enquanto o anel precisa alcançar o
+ * ponteiro (economia de CPU/GPU em repouso).
  */
 export const CustomCursor: React.FC = () => {
   const [enabled, setEnabled] = useState<boolean>(false);
@@ -57,7 +52,9 @@ export const CustomCursor: React.FC = () => {
       pressed: false,
     };
 
+    let raf = 0;
     let hasMoved = false;
+
     const applyAttrs = () => {
       for (const host of [dotHost, ringHost]) {
         host.dataset.visible =
@@ -74,6 +71,33 @@ export const CustomCursor: React.FC = () => {
       return 'default';
     };
 
+    const tick = () => {
+      raf = 0;
+      if (!st.seen) return;
+      if (reduced) {
+        st.rx = st.x;
+        st.ry = st.y;
+      } else {
+        st.rx += (st.x - st.rx) * 0.35;
+        st.ry += (st.y - st.ry) * 0.35;
+      }
+      ringHost.style.transform = `translate3d(${st.rx}px, ${st.ry}px, 0)`;
+      const dx = st.x - st.rx;
+      const dy = st.y - st.ry;
+      if (!reduced && (Math.abs(dx) > 0.08 || Math.abs(dy) > 0.08)) {
+        raf = window.requestAnimationFrame(tick);
+      } else if (!reduced) {
+        st.rx = st.x;
+        st.ry = st.y;
+        ringHost.style.transform = `translate3d(${st.rx}px, ${st.ry}px, 0)`;
+      }
+    };
+
+    const scheduleTick = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(tick);
+    };
+
     const onMove = (event: PointerEvent) => {
       if (event.pointerType && event.pointerType !== 'mouse') return;
       st.x = event.clientX;
@@ -86,13 +110,13 @@ export const CustomCursor: React.FC = () => {
       st.visible = true;
       const next = resolveVariant(event.target);
       if (next !== st.variant) st.variant = next;
-      // Ponto 1:1 sem esperar o próximo frame; anel salta junto no primeiro movimento.
       dotHost.style.transform = `translate3d(${st.x}px, ${st.y}px, 0)`;
       if (!hasMoved) {
         hasMoved = true;
         ringHost.style.transform = `translate3d(${st.rx}px, ${st.ry}px, 0)`;
       }
       applyAttrs();
+      scheduleTick();
     };
     const onDown = (event: PointerEvent) => {
       if (event.pointerType && event.pointerType !== 'mouse') return;
@@ -122,23 +146,6 @@ export const CustomCursor: React.FC = () => {
     document.addEventListener('mouseenter', onEnter);
     window.addEventListener('blur', onLeave);
 
-    let raf = 0;
-    const tick = () => {
-      if (st.seen) {
-        if (reduced) {
-          st.rx = st.x;
-          st.ry = st.y;
-        } else {
-          st.rx += (st.x - st.rx) * 0.35;
-          st.ry += (st.y - st.ry) * 0.35;
-        }
-        dotHost.style.transform = `translate3d(${st.x}px, ${st.y}px, 0)`;
-        ringHost.style.transform = `translate3d(${st.rx}px, ${st.ry}px, 0)`;
-      }
-      raf = window.requestAnimationFrame(tick);
-    };
-    raf = window.requestAnimationFrame(tick);
-
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerdown', onDown);
@@ -146,7 +153,7 @@ export const CustomCursor: React.FC = () => {
       document.removeEventListener('mouseleave', onLeave);
       document.removeEventListener('mouseenter', onEnter);
       window.removeEventListener('blur', onLeave);
-      window.cancelAnimationFrame(raf);
+      if (raf) window.cancelAnimationFrame(raf);
     };
   }, [enabled]);
 

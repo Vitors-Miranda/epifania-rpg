@@ -40,7 +40,7 @@ export const CurrentStateBlock: React.FC<CurrentStateBlockProps> = ({
         <button
           type="button"
           onClick={onResetCurrent}
-          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:bg-white/[0.06] hover:text-white"
+          className="epi-touch inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:bg-white/[0.06] hover:text-white"
         >
           <RotateCcw className="h-2.5 w-2.5 text-brass-400" />
           <span>Resetar</span>

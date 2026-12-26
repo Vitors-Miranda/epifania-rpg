@@ -92,7 +92,7 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
             <button
               type="button"
               onClick={onAction}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:text-brass-300 md:min-h-0"
+              className="epi-touch inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition hover:border-brass-400/50 hover:text-brass-300"
             >
               {actionLabel}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -104,7 +104,7 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
               onClick={() => scrollByPage(-1)}
               disabled={!canLeft}
               aria-label={`Rolar ${title} para a esquerda`}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-default disabled:opacity-30"
+              className="epi-touch flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-default disabled:opacity-30"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -113,7 +113,7 @@ export const CatalogCarousel: React.FC<CatalogCarouselProps> = ({
               onClick={() => scrollByPage(1)}
               disabled={!canRight && items.length > 0}
               aria-label={`Rolar ${title} para a direita`}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-default disabled:opacity-30"
+              className="epi-touch flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-brass-400/50 hover:text-white disabled:cursor-default disabled:opacity-30"
             >
               <ChevronRight className="h-4 w-4" />
             </button>

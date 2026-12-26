@@ -107,7 +107,7 @@ export const AppShell: React.FC<AppShellProps> = ({ active, onChange, children }
               <p className="truncate font-editorial text-base font-semibold leading-none tracking-wide text-white">
                 EPIFANIA
               </p>
-              <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.22em] text-brass-400/80">
+              <p className="mt-1 font-mono text-[8px] uppercase leading-[1.35] tracking-[0.12em] text-brass-400/80">
                 Agência Argus • {campaignConfig.ERA}
               </p>
             </div>

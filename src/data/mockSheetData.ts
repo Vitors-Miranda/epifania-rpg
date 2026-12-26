@@ -21,6 +21,11 @@ export const NAV_ITEMS: {
     subtitle: 'Talentos, disciplinas místicas e invocação paranormal',
   },
   {
+    id: 'habilidades',
+    label: 'Habilidades',
+    subtitle: 'Arvore de habilidades narrativa do investigador',
+  },
+  {
     id: 'equipamento',
     label: 'Equipamento',
     subtitle: 'Loja de suprimentos, carga máxima e inventário do agente',

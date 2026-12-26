@@ -1,4 +1,33 @@
-import type { CharacterSheetState } from '../types/character';
+import type { CharacterSheetState, EquipmentItem } from '../types/character';
+import {
+  migrateSkillKeys,
+  normalizeTalentFixedCost,
+} from './yzeCalculations';
+
+function normalizeLegacyEquipment(item: EquipmentItem): EquipmentItem {
+  const legacyCategory = (item as { category?: string }).category;
+  return {
+    ...item,
+    category:
+      legacyCategory === 'Investigação e Sobrevivência'
+        ? 'Equipamentos'
+        : item.category,
+  };
+}
+
+/** Migra rascunhos antigos salvos no localStorage para o modelo atual. */
+function normalizeLegacyDraft(sheet: CharacterSheetState): CharacterSheetState {
+  return {
+    ...sheet,
+    skills: migrateSkillKeys(sheet.skills),
+    talents: Array.isArray(sheet.talents)
+      ? sheet.talents.map((t) => normalizeTalentFixedCost(t))
+      : [],
+    customEquipment: Array.isArray(sheet.customEquipment)
+      ? sheet.customEquipment.map(normalizeLegacyEquipment)
+      : [],
+  };
+}
 
 /**
  * Rascunhos locais do catálogo de Personagens.
@@ -26,7 +55,9 @@ export function loadLocalDrafts(): CharacterSheetState[] {
     const raw = window.localStorage.getItem(DRAFTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as CharacterSheetState[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as CharacterSheetState[]).map(normalizeLegacyDraft)
+      : [];
   } catch {
     return [];
   }
@@ -44,7 +75,7 @@ function writeLocalDrafts(drafts: CharacterSheetState[]): void {
 export function saveLocalDraft(sheet: CharacterSheetState): CharacterSheetState {
   const id = sheet.id && isLocalDraftId(sheet.id) ? sheet.id : createLocalDraftId();
   const stored: CharacterSheetState = {
-    ...sheet,
+    ...normalizeLegacyDraft(sheet),
     id,
     lastSavedAt: new Date().toISOString(),
   };

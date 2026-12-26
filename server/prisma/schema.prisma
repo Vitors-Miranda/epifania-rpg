@@ -38,12 +38,19 @@ model Character {
   /// Mapa itemId → em cena/equipado (aba Inventário), serializado em JSON.
   equippedJson       String   @default("{}") @map("equipped_json")
   ownerSessionId     String?  @map("owner_session_id")
+  /// Saldo de pontos da Arvore de Habilidades (narrativa, sem formulas).
+  skillPoints        Int      @default(0) @map("skill_points")
+  /// complete | draft (rascunho salvo pelo Onboarding no servidor).
+  status             String   @default("complete")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   skills          CharacterSkill[]
   items           CharacterItem[]
   abilities       CharacterAbility[]
+  skillTreeNodes  CharacterSkillNode[]
+  skillTreeOwnedNodes SkillTreeNode[] @relation("CharacterSkillTreeNodes")
+  skillTreeLogs   CharacterSkillLog[]
   campaignMembers   CampaignMember[]
   campaignNotes     CampaignNote[]
   campaignInstances CampaignCharacter[] @relation("CampaignCharacterSource")
@@ -88,6 +95,7 @@ model Campaign {
   evidenceDocuments EvidenceDocument[]
   evidenceNodes     EvidenceNode[]
   evidenceEdges     EvidenceEdge[]
+  playersCanEditEvidenceBoard Boolean @default(true) @map("players_can_edit_evidence_board")
 
   @@map("campaigns")
 }
@@ -146,9 +154,18 @@ model EvidenceNode {
   rotation            Float               @default(0)
   color               String              @default("parchment")
   isLocked            Boolean             @default(false) @map("is_locked")
+  isMasterOnly        Boolean             @default(false) @map("is_master_only")
   zIndex              Int                 @default(1) @map("z_index")
-  createdByRole       EvidenceCreatorRole @default(PLAYER) @map("created_by_role")
+  createdByRole       EvidenceCreatorRole @default(MASTER) @map("created_by_role")
   createdBySessionId  String?             @map("created_by_session_id")
+  createdByName       String?             @map("created_by_name")
+  /// Referência à ficha selecionada na campanha (CampaignCharacter.id).
+  createdByCharacterId String?           @map("created_by_character_id")
+  /// Documento/evidência oficial enviado pelo Mestre (protegido contra jogadores).
+  isGmDocument        Boolean             @default(false) @map("is_gm_document")
+  /// Último nome que editou o conteúdo (o autor original nunca é sobrescrito).
+  updatedByName       String?             @map("updated_by_name")
+  createdAt           DateTime            @default(now()) @map("created_at")
   updatedAt           DateTime            @updatedAt @map("updated_at")
 
   campaign Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
@@ -169,7 +186,12 @@ model EvidenceEdge {
   targetNodeId String   @map("target_node_id")
   label        String?
   color        String   @default("#b83232")
+  isMasterOnly Boolean  @default(false) @map("is_master_only")
+  createdByRole       EvidenceCreatorRole @default(MASTER) @map("created_by_role")
+  createdBySessionId  String?             @map("created_by_session_id")
+  createdByName       String?             @map("created_by_name")
   createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
 
   campaign   Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   sourceNode EvidenceNode @relation("EvidenceEdgeSource", fields: [sourceNodeId], references: [id], onDelete: Cascade)
@@ -380,12 +402,53 @@ model CatalogAbility {
   minCost            Int      @default(0) @map("min_cost")
   maxCost            Int      @default(0) @map("max_cost")
   maxStacks          Int      @default(1) @map("max_stacks")
+  slotCost           Int      @default(1) @map("slot_cost")
   description        String
   isCustom           Boolean  @default(false) @map("is_custom")
   createdAt          DateTime @default(now()) @map("created_at")
   characterAbilities CharacterAbility[]
 
   @@map("catalog_abilities")
+}
+
+/// Catalogo global de Dons/Especialidades (24/7 Worker + CRUD do Mestre).
+model CatalogGift {
+  id          String   @id
+  name        String
+  category    String   @default("especialidade")
+  discipline  String?
+  costLabel   String?  @map("cost_label")
+  minCost     Int      @default(0) @map("min_cost")
+  maxCost     Int      @default(0) @map("max_cost")
+  maxStacks   Int      @default(1) @map("max_stacks")
+  slotCost    Int      @default(1) @map("slot_cost")
+  description String
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("catalog_gifts")
+}
+
+/// Catalogo global de Itens/Equipamentos (24/7 Worker + CRUD do Mestre).
+model CatalogEquipment {
+  id          String   @id
+  name        String
+  category    String
+  price       Int
+  weight      Float
+  description String
+  summary     String   @default("")
+  bonus       String?
+  damage      String?
+  range       String?
+  armor       String?
+  imageUrl    String?  @map("image_url")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("catalog_equipment")
 }
 
 enum MusicCategory {
@@ -499,6 +562,7 @@ model SceneToken {
   size                 Float          @default(1)
   isHidden             Boolean        @default(false) @map("is_hidden")
   isLocked             Boolean        @default(false) @map("is_locked")
+  showVitalsToPlayers  Boolean        @default(true) @map("show_vitals_to_players")
   sortOrder            Int            @default(0) @map("sort_order")
   createdAt            DateTime       @default(now()) @map("created_at")
   updatedAt            DateTime       @updatedAt @map("updated_at")
@@ -508,7 +572,91 @@ model SceneToken {
   campaignCharacter CampaignCharacter? @relation("SceneTokenCampaignCharacter", fields: [campaignCharacterId], references: [id], onDelete: SetNull)
 
   @@index([sceneId])
+  @@index([characterId])
+  @@index([campaignCharacterId])
   @@map("scene_tokens")
+}
+
+/// Catalogo dinamico da Arvore de Habilidades (global, criado pelo Mestre).
+/// Habilidades sao puramente narrativas: sem rolagens, atributos ou PV.
+model SkillTreeNode {
+  id               String   @id @default(uuid())
+  campaignId       String?  @map("campaign_id")
+  /// Nulo = nodo global (todos os investigadores). Preenchido = nodo exclusivo do personagem.
+  characterId      String?  @map("character_id")
+  /// Vinculo do nodo inicial ao Dom/Especialidade de origem (catalogId).
+  sourceTalentId   String?  @map("source_talent_id")
+  branch           String
+  title            String
+  description      String   @default("")
+  rankDescriptions Json?    @map("rank_descriptions")
+  icon             String   @default("sparkles")
+  maxRank          Int      @default(1) @map("max_rank")
+  defaultCost      Int      @default(1) @map("default_cost")
+  posX             Float    @default(0) @map("pos_x")
+  posY             Float    @default(0) @map("pos_y")
+  isStarter        Boolean  @default(false) @map("is_starter")
+  isHidden         Boolean  @default(false) @map("is_hidden")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  character     Character?           @relation("CharacterSkillTreeNodes", fields: [characterId], references: [id], onDelete: Cascade)
+  outgoingEdges SkillTreeEdge[]      @relation("SkillTreeEdgeSource")
+  incomingEdges SkillTreeEdge[]      @relation("SkillTreeEdgeTarget")
+  progress      CharacterSkillNode[]
+
+  @@unique([characterId, sourceTalentId])
+  @@index([campaignId])
+  @@index([characterId])
+  @@index([branch])
+  @@map("skill_tree_nodes")
+}
+
+/// Conexao de pré-requisito: source (pai) -> target (evolucao).
+model SkillTreeEdge {
+  id        String   @id @default(uuid())
+  sourceId  String   @map("source_id")
+  targetId  String   @map("target_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  source SkillTreeNode @relation("SkillTreeEdgeSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  target SkillTreeNode @relation("SkillTreeEdgeTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, targetId])
+  @@index([targetId])
+  @@map("skill_tree_edges")
+}
+
+/// Progresso individual de um investigador na Arvore de Habilidades.
+model CharacterSkillNode {
+  id         String   @id @default(uuid())
+  characterId String  @map("character_id")
+  nodeId     String   @map("node_id")
+  rank       Int      @default(1)
+  unlockedAt DateTime @default(now()) @map("unlocked_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  character Character     @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  node      SkillTreeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, nodeId])
+  @@index([nodeId])
+  @@map("character_skill_nodes")
+}
+
+/// Historico leve de concessoes e gastos de pontos de habilidade.
+model CharacterSkillLog {
+  id          String   @id @default(uuid())
+  characterId String   @map("character_id")
+  delta       Int
+  reason      String   @default("")
+  nodeTitle   String?  @map("node_title")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([characterId, createdAt])
+  @@map("character_skill_logs")
 }
 
 model CharacterAbility {

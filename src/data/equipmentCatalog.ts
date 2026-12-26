@@ -1,10 +1,15 @@
 import type { EquipmentItem } from '../types/character';
 
+/**
+ * Catálogo oficial de equipamentos (anos 1930).
+ * Categorias ativas na loja do criador: Armas e Equipamentos.
+ * Armaduras ficam reservadas para reativação futura (ocultas na loja).
+ */
 export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   // Armas (9)
   {
     id: 'eq-soco-ingles',
-    name: 'Soco Inglês / Porrete',
+    name: 'Soco Inglês',
     category: 'Armas',
     price: 15,
     weight: 0.5,
@@ -19,7 +24,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-faca-trincheira',
-    name: 'Faca de Trincheira / Punhal',
+    name: 'Faca de Trincheira',
     category: 'Armas',
     price: 25,
     weight: 0.5,
@@ -34,7 +39,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-bengala-estoque',
-    name: 'Bengala-Estoque / Sabre',
+    name: 'Bengala-Estoque',
     category: 'Armas',
     price: 60,
     weight: 1,
@@ -49,7 +54,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-revolver-38',
-    name: 'Revólver .38 Colt / S&W',
+    name: 'Revólver .38',
     category: 'Armas',
     price: 120,
     weight: 0.5,
@@ -64,7 +69,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-pistola-1911',
-    name: 'Pistola Automática Luger / 1911',
+    name: 'Pistola Automática',
     category: 'Armas',
     price: 180,
     weight: 0.5,
@@ -79,7 +84,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-escopeta-12',
-    name: 'Escopeta Calibre 12',
+    name: 'Escopeta',
     category: 'Armas',
     price: 220,
     weight: 1,
@@ -94,7 +99,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-rifle-mauser',
-    name: 'Rifle de Ferrolho Mauser / Lee-Enfield',
+    name: 'Rifle de Ferrolho',
     category: 'Armas',
     price: 280,
     weight: 1,
@@ -109,7 +114,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-thompson-45',
-    name: 'Submetralhadora Thompson .45',
+    name: 'Submetralhadora',
     category: 'Armas',
     price: 450,
     weight: 2,
@@ -124,7 +129,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-granada-mk2',
-    name: 'Granada de Mão Mk II',
+    name: 'Granada de Mão',
     category: 'Armas',
     price: 90,
     weight: 0.25,
@@ -137,7 +142,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
     },
   },
 
-  // Armaduras (3)
+  // Armaduras (3) — ocultas na loja ativa; mantidas para reativação futura.
   {
     id: 'eq-sobretudo-couro',
     name: 'Sobretudo de Couro Reforçado',
@@ -178,14 +183,14 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
     },
   },
 
-  // Investigação e Sobrevivência (8)
+  // Equipamentos (8)
   {
     id: 'eq-maleta-medica',
-    name: 'Maleta Médica Profissional',
-    category: 'Investigação e Sobrevivência',
+    name: 'Maleta Médica',
+    category: 'Equipamentos',
     price: 150,
     weight: 1,
-    summary: '+2 em Medicina / Prim. Socorros',
+    summary: '+2 em Medicina',
     description:
       'Conjunto completo de suturas, antissépticos, morfina e ataduras de campo.',
     stats: {
@@ -194,8 +199,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-lanterna-eletrica',
-    name: 'Lanterna Elétrica a Pilhas',
-    category: 'Investigação e Sobrevivência',
+    name: 'Lanterna Elétrica',
+    category: 'Equipamentos',
     price: 35,
     weight: 0.5,
     summary: 'Ilumina até alcance Médio',
@@ -207,8 +212,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-camera-portatil',
-    name: 'Câmera Fotográfica Portátil',
-    category: 'Investigação e Sobrevivência',
+    name: 'Câmera Fotográfica',
+    category: 'Equipamentos',
     price: 140,
     weight: 1,
     summary: '+1 em Investigação',
@@ -220,8 +225,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-kit-arrombamento',
-    name: 'Kit de Arrombamento com Gazuas',
-    category: 'Investigação e Sobrevivência',
+    name: 'Kit de Arrombamento',
+    category: 'Equipamentos',
     price: 50,
     weight: 0.25,
     summary: '+1 em Ofícios (Trancas)',
@@ -233,8 +238,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-grimorio-ocultista',
-    name: 'Grimório / Anotações Ocultistas',
-    category: 'Investigação e Sobrevivência',
+    name: 'Grimório Ocultista',
+    category: 'Equipamentos',
     price: 200,
     weight: 1,
     summary: '+1 em Ocultismo',
@@ -246,8 +251,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-racao-viagem',
-    name: 'Ração de Viagem 1 dia',
-    category: 'Investigação e Sobrevivência',
+    name: 'Ração de Viagem',
+    category: 'Equipamentos',
     price: 10,
     weight: 0.25,
     summary: 'Previne Fome (1 dia)',
@@ -257,8 +262,8 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-cantil-agua',
-    name: 'Cantil de Água 1 litro',
-    category: 'Investigação e Sobrevivência',
+    name: 'Cantil de Água',
+    category: 'Equipamentos',
     price: 15,
     weight: 0.5,
     summary: 'Previne Desidratação (1 dia)',
@@ -268,13 +273,13 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
   {
     id: 'eq-caixa-municao',
-    name: 'Caixa de Munição 20 cartuchos',
-    category: 'Investigação e Sobrevivência',
+    name: 'Caixa de Munição',
+    category: 'Equipamentos',
     price: 20,
     weight: 0.25,
     summary: 'Recarrega armas de fogo',
     description:
-      'Caixa de papelão reforçado com 20 cartuchos para pistolas, revólveres ou rifles.',
+      'Caixa de papelão reforçado com cartuchos para pistolas, revólveres ou rifles.',
     stats: {},
   },
 ];

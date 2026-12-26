@@ -3,9 +3,13 @@
  *
  * SEGURANÇA: este Worker só conhece as tabelas `characters`,
  * `character_skills`, `character_items`, `character_abilities`,
- * `catalog_items` e `catalog_abilities`. NUNCA importa dados de
- * TacticalScene, SceneToken, Evidence*, MusicTrack, SystemAudioState,
- * CampaignCharacter (NPCs) nem login de Mestre.
+ * `catalog_items`, `catalog_abilities`, `catalog_gifts`, `catalog_equipment`, `skill_tree_nodes` e
+ * `skill_tree_edges` (somente leitura, com filtro de ocultos),
+ * `character_skill_nodes` e `character_skill_logs` (progresso do proprio
+ * personagem). NUNCA importa dados de TacticalScene, SceneToken, Evidence*,
+ * MusicTrack, SystemAudioState, CampaignCharacter (NPCs) nem login de Mestre.
+ * NUNCA retorna nos `is_hidden = true`, arestas ligadas a eles, nem aceita
+ * criar/editar/excluir a arvore ou aumentar `skill_points`.
  */
 import postgres from 'postgres';
 import { AwsClient } from 'aws4fetch';
@@ -50,6 +54,8 @@ interface CharacterRow {
   dark_secret_hidden: boolean;
   big_dream: string;
   equipped_json: string;
+  skill_points: number;
+  status?: string | null;
   owner_session_id: string | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -224,6 +230,8 @@ async function loadCharacter(
     id: char.id,
     // A API pública 24/7 nunca representa NPCs de campanha.
     isNpc: false,
+    status: 'complete',
+    skillPoints: Number(char.skill_points) || 0,
     identity: {
       firstName: char.first_name,
       lastName: char.last_name,
@@ -370,7 +378,7 @@ async function ensureCustomItem(
       (id, name, category, price, weight, description, summary, bonus, damage, range, armor, image_url, is_custom, created_at)
     VALUES
       (${id}, ${str(item.name, 'Item Personalizado')},
-       ${str(item.category, 'Investigação e Sobrevivência')},
+       ${str(item.category, 'Equipamentos')},
        ${Math.max(0, Math.round(num(item.price, 0)))},
        ${Math.max(0, num(item.weight, 0))},
        ${str(item.description)}, ${str(item.summary, str(item.category))},
@@ -493,6 +501,436 @@ async function handlePortraitUploadUrl(
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Arvore de Habilidades (narrativa, 24/7): ler e gastar pontos             */
+/* -------------------------------------------------------------------------- */
+
+interface SkillRankDescription {
+  rank: number;
+  title?: string;
+  description: string;
+  cost?: number;
+}
+
+interface SkillNodeRow {
+  id: string;
+  campaign_id: string | null;
+  branch: string;
+  title: string;
+  description: string;
+  rank_descriptions: unknown;
+  icon: string;
+  max_rank: number;
+  default_cost: number;
+  pos_x: number;
+  pos_y: number;
+  is_starter: boolean;
+  is_hidden: boolean;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+function parseRankDescriptions(raw: unknown): SkillRankDescription[] {
+  let value = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = null;
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  const out: SkillRankDescription[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const rank = Number(obj.rank);
+    if (!Number.isInteger(rank) || rank < 1) continue;
+    const description = typeof obj.description === 'string' ? obj.description : '';
+    const title =
+      typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : undefined;
+    const costRaw = obj.cost;
+    const cost =
+      typeof costRaw === 'number' && Number.isInteger(costRaw) && costRaw >= 1
+        ? costRaw
+        : undefined;
+    out.push({ rank, ...(title ? { title } : {}), description, ...(cost ? { cost } : {}) });
+  }
+  out.sort((a, b) => a.rank - b.rank);
+  return out;
+}
+
+function skillCostForRank(row: SkillNodeRow, rank: number): number {
+  const list = parseRankDescriptions(row.rank_descriptions);
+  const match = list.find((r) => r.rank === rank);
+  if (match && typeof match.cost === 'number' && match.cost >= 1) return match.cost;
+  return Math.max(1, Number(row.default_cost) || 1);
+}
+
+function formatSkillNode(row: SkillNodeRow) {
+  return {
+    id: row.id,
+    campaignId: row.campaign_id,
+    branch: row.branch,
+    title: row.title,
+    description: row.description,
+    rankDescriptions: parseRankDescriptions(row.rank_descriptions),
+    icon: row.icon,
+    maxRank: Number(row.max_rank) || 1,
+    defaultCost: Number(row.default_cost) || 1,
+    posX: Number(row.pos_x) || 0,
+    posY: Number(row.pos_y) || 0,
+    isStarter: Boolean(row.is_starter),
+    // O Worker nunca expoe nos ocultos; o filtro SQL ja garante isso.
+    isHidden: false,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+async function handleSkillTreeGet(sql: Sql, characterId: string): Promise<Response> {
+  const charRows = (await sql`
+    SELECT id, first_name, last_name, skill_points
+    FROM characters WHERE id = ${characterId} LIMIT 1
+  `) as unknown as Array<{
+    id: string;
+    first_name: string;
+    last_name: string;
+    skill_points: number;
+  }>;
+  const character = charRows[0];
+  if (!character) return json({ error: 'Investigador nao encontrado.' }, 404);
+
+  const [nodes, edges, progress, logs] = await Promise.all([
+    sql`
+      SELECT * FROM skill_tree_nodes
+      WHERE is_hidden = false
+      ORDER BY created_at ASC
+    ` as unknown as Promise<SkillNodeRow[]>,
+    sql`
+      SELECT e.id, e.source_id, e.target_id
+      FROM skill_tree_edges e
+      JOIN skill_tree_nodes s ON s.id = e.source_id AND s.is_hidden = false
+      JOIN skill_tree_nodes t ON t.id = e.target_id AND t.is_hidden = false
+      ORDER BY e.created_at ASC
+    ` as unknown as Promise<Array<{ id: string; source_id: string; target_id: string }>>,
+    sql`
+      SELECT id, character_id, node_id, rank, unlocked_at, updated_at
+      FROM character_skill_nodes WHERE character_id = ${characterId}
+    ` as unknown as Promise<
+      Array<{
+        id: string;
+        character_id: string;
+        node_id: string;
+        rank: number;
+        unlocked_at: string | Date;
+        updated_at: string | Date;
+      }>
+    >,
+    sql`
+      SELECT id, character_id, delta, reason, node_title, created_at
+      FROM character_skill_logs
+      WHERE character_id = ${characterId}
+      ORDER BY created_at DESC
+      LIMIT 20
+    ` as unknown as Promise<
+      Array<{
+        id: string;
+        character_id: string;
+        delta: number;
+        reason: string;
+        node_title: string | null;
+        created_at: string | Date;
+      }>
+    >,
+  ]);
+
+  return json({
+    character: {
+      id: character.id,
+      name: `${character.first_name || ''} ${character.last_name || ''}`.trim() || 'Investigador',
+      skillPoints: Number(character.skill_points) || 0,
+      isNpc: false,
+    },
+    nodes: nodes.map(formatSkillNode),
+    edges: edges.map((e) => ({ id: e.id, sourceId: e.source_id, targetId: e.target_id })),
+    progress: progress.map((p) => ({
+      id: p.id,
+      characterId: p.character_id,
+      nodeId: p.node_id,
+      rank: Number(p.rank) || 0,
+      unlockedAt: toIso(p.unlocked_at),
+      updatedAt: toIso(p.updated_at),
+    })),
+    logs: logs.map((l) => ({
+      id: l.id,
+      characterId: l.character_id,
+      delta: l.delta,
+      reason: l.reason,
+      nodeTitle: l.node_title,
+      createdAt: toIso(l.created_at),
+    })),
+  });
+}
+
+interface UnlockErrorResult {
+  error: string;
+  status: number;
+}
+
+function isUnlockError(value: unknown): value is UnlockErrorResult {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'error' in value &&
+      'status' in value
+  );
+}
+
+async function handleSkillTreeUnlock(
+  request: Request,
+  sql: Sql,
+  characterId: string
+): Promise<Response> {
+  let body: { nodeId?: unknown };
+  try {
+    body = (await request.json()) as { nodeId?: unknown };
+  } catch {
+    return json({ error: 'Corpo invalido.' }, 400);
+  }
+  const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';
+  if (!nodeId) return json({ error: 'nodeId e obrigatorio.' }, 400);
+
+  try {
+    const result = await sql.begin(async (tx) => {
+      // Trava a linha do personagem: serializa cliques duplos e impede saldo negativo.
+      const charRows = (await tx`
+        SELECT id, skill_points FROM characters WHERE id = ${characterId} FOR UPDATE
+      `) as unknown as Array<{ id: string; skill_points: number }>;
+      const character = charRows[0];
+      if (!character) return { error: 'Investigador nao encontrado.', status: 404 };
+
+      const nodeRows = (await tx`
+        SELECT * FROM skill_tree_nodes
+        WHERE id = ${nodeId} AND is_hidden = false
+        LIMIT 1
+      `) as unknown as SkillNodeRow[];
+      const node = nodeRows[0];
+      if (!node) return { error: 'Habilidade nao encontrada.', status: 404 };
+
+      const progressRows = (await tx`
+        SELECT rank FROM character_skill_nodes
+        WHERE character_id = ${characterId} AND node_id = ${nodeId}
+        LIMIT 1
+      `) as unknown as Array<{ rank: number }>;
+      const currentRank = Number(progressRows[0]?.rank) || 0;
+      const maxRank = Math.max(1, Number(node.max_rank) || 1);
+      if (currentRank >= maxRank) {
+        return { error: 'Nivel maximo atingido.', status: 400 };
+      }
+
+      if (currentRank === 0 && !node.is_starter) {
+        const parents = (await tx`
+          SELECT 1 AS ok
+          FROM skill_tree_edges e
+          JOIN skill_tree_nodes p ON p.id = e.source_id AND p.is_hidden = false
+          JOIN character_skill_nodes c
+            ON c.node_id = e.source_id
+           AND c.character_id = ${characterId}
+           AND c.rank >= 1
+          WHERE e.target_id = ${nodeId}
+          LIMIT 1
+        `) as unknown as Array<{ ok: number }>;
+        if (parents.length === 0) {
+          return { error: 'Desbloqueie um no anterior primeiro.', status: 400 };
+        }
+      }
+
+      const nextRank = currentRank + 1;
+      const cost = skillCostForRank(node, nextRank);
+      if ((Number(character.skill_points) || 0) < cost) {
+        return { error: 'Pontos insuficientes.', status: 400 };
+      }
+
+      // Debito com guarda no proprio UPDATE (dupla protecao contra corrida).
+      const debited = (await tx`
+        UPDATE characters
+        SET skill_points = skill_points - ${cost}, updated_at = NOW()
+        WHERE id = ${characterId} AND skill_points >= ${cost}
+        RETURNING skill_points
+      `) as unknown as Array<{ skill_points: number }>;
+      if (debited.length === 0) {
+        return { error: 'Pontos insuficientes.', status: 400 };
+      }
+
+      const savedRows = (await tx`
+        INSERT INTO character_skill_nodes
+          (id, character_id, node_id, rank, unlocked_at, updated_at)
+        VALUES (${crypto.randomUUID()}, ${characterId}, ${nodeId}, ${nextRank}, NOW(), NOW())
+        ON CONFLICT (character_id, node_id)
+        DO UPDATE SET rank = EXCLUDED.rank, updated_at = NOW()
+        RETURNING rank
+      `) as unknown as Array<{ rank: number }>;
+
+      const logRows = (await tx`
+        INSERT INTO character_skill_logs
+          (id, character_id, delta, reason, node_title, created_at)
+        VALUES (
+          ${crypto.randomUUID()}, ${characterId}, ${-cost},
+          ${nextRank === 1 ? 'Habilidade desbloqueada' : 'Habilidade evoluida'},
+          ${node.title}, NOW()
+        )
+        RETURNING id, character_id, delta, reason, node_title, created_at
+      `) as unknown as Array<{
+        id: string;
+        character_id: string;
+        delta: number;
+        reason: string;
+        node_title: string | null;
+        created_at: string | Date;
+      }>;
+      const log = logRows[0];
+
+      return {
+        skillPoints: Number(debited[0].skill_points) || 0,
+        nodeId,
+        rank: Number(savedRows[0]?.rank) || nextRank,
+        cost,
+        log: {
+          id: log.id,
+          characterId: log.character_id,
+          delta: log.delta,
+          reason: log.reason,
+          nodeTitle: log.node_title,
+          createdAt: toIso(log.created_at),
+        },
+      };
+    });
+    if (isUnlockError(result)) {
+      return json({ error: result.error }, result.status);
+    }
+    return json(result);
+  } catch {
+    return json({ error: 'Falha ao desbloquear habilidade.' }, 500);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Catalogo global 24/7 (fallback seguro se a migration ainda nao rodou)     */
+/* -------------------------------------------------------------------------- */
+
+interface CatalogCacheEntry {
+  at: number;
+  body: unknown;
+}
+const CATALOG_TTL_MS = 30_000;
+const catalogCache = new Map<string, CatalogCacheEntry>();
+
+async function handlePublicCatalog(
+  sql: Sql,
+  kind: 'gifts' | 'equipment'
+): Promise<Response> {
+  const cached = catalogCache.get(kind);
+  if (cached && Date.now() - cached.at < CATALOG_TTL_MS) {
+    return new Response(JSON.stringify(cached.body), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+      },
+    });
+  }
+  try {
+    let body: unknown;
+    if (kind === 'gifts') {
+      const rows = (await sql`
+        SELECT id, name, category, discipline, cost_label, min_cost, max_cost,
+               max_stacks, slot_cost, description
+        FROM catalog_gifts
+        WHERE is_active = true
+        ORDER BY category, name
+      `) as unknown as Array<{
+        id: string;
+        name: string;
+        category: string;
+        discipline: string | null;
+        cost_label: string | null;
+        min_cost: number;
+        max_cost: number;
+        max_stacks: number;
+        slot_cost: number;
+        description: string;
+      }>;
+      const gifts = rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        category: row.category === 'dom' ? 'dom' : 'especialidade',
+        discipline: row.discipline ?? undefined,
+        costLabel: row.cost_label ?? undefined,
+        minCost: row.min_cost,
+        maxCost: row.max_cost,
+        maxStacks: row.max_stacks,
+        slotCost: row.slot_cost,
+        description: row.description,
+      }));
+      body = { gifts, abilities: gifts, unavailable: false };
+    } else {
+      const rows = (await sql`
+        SELECT id, name, category, price, weight, description, summary,
+               bonus, damage, range, armor, image_url
+        FROM catalog_equipment
+        WHERE is_active = true
+        ORDER BY category, name
+      `) as unknown as Array<{
+        id: string;
+        name: string;
+        category: string;
+        price: number;
+        weight: number;
+        description: string;
+        summary: string;
+        bonus: string | null;
+        damage: string | null;
+        range: string | null;
+        armor: string | null;
+        image_url: string | null;
+      }>;
+      const items = rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        category: row.category,
+        price: row.price,
+        weight: row.weight,
+        description: row.description,
+        summary: row.summary,
+        stats: {
+          bonus: row.bonus ?? undefined,
+          damage: row.damage ?? undefined,
+          range: row.range ?? undefined,
+          armor: row.armor ?? undefined,
+        },
+        imageUrl: row.image_url ?? undefined,
+      }));
+      body = { items, unavailable: false };
+    }
+    catalogCache.set(kind, { at: Date.now(), body });
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+      },
+    });
+  } catch {
+    // Migration/seed pendente: resposta vazia segura para o frontend usar o fallback local.
+    const fallback =
+      kind === 'gifts'
+        ? { gifts: [], abilities: [], unavailable: true }
+        : { items: [], unavailable: true };
+    return json(fallback);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Router da API                                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -508,8 +946,18 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
     return json({ service: 'characters', status: 'ok' });
   }
 
-  // Qualquer rota fora de /api/characters é desconhecida neste serviço.
-  if (!path.startsWith('/api/characters')) {
+  // Catalogo global 24/7 (somente leitura publica, com cache curto).
+  if (path === '/api/catalog/gifts' || path === '/api/catalog/equipment') {
+    if (method !== 'GET') return json({ error: 'Método não permitido.' }, 405);
+    return handlePublicCatalog(sql, path.endsWith('/gifts') ? 'gifts' : 'equipment');
+  }
+
+  // Rotas conhecidas: /api/characters e /api/catalog.
+  if (!path.startsWith('/api/characters') && !path.startsWith('/api/catalog')) {
+    return json({ error: 'Rota não encontrada.' }, 404);
+  }
+
+  if (path.startsWith('/api/catalog')) {
     return json({ error: 'Rota não encontrada.' }, 404);
   }
 
@@ -519,11 +967,19 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
     return handlePortraitUploadUrl(request, env);
   }
 
-  // GET /api/characters
+  // GET /api/characters (lista apenas personagens finalizados)
   if (path === '/api/characters' && method === 'GET') {
     try {
+      if (url.searchParams.get('status') === 'draft') {
+        return json(
+          { error: 'Rascunhos ficam apenas no navegador e não são armazenados no servidor.' },
+          400
+        );
+      }
       const rows = (await sql`
-        SELECT id FROM characters ORDER BY created_at DESC
+        SELECT id FROM characters
+        WHERE COALESCE(status, 'complete') <> 'draft'
+        ORDER BY created_at DESC
       `) as unknown as Array<{ id: string }>;
       const sheets = [];
       for (const row of rows) {
@@ -541,9 +997,13 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
     try {
       const sessionId = getSessionToken(request);
       if (!sessionId) return json({ error: 'Sessão não identificada.' }, 401);
-      const body = (await request.json()) as CharacterPayload & { isNpc?: unknown };
+      const body = (await request.json()) as CharacterPayload & {
+        isNpc?: unknown;
+        status?: unknown;
+      };
       // Segurança: o cliente nunca cria NPC por esta API.
       void body.isNpc;
+      void body.status;
       const normalized = normalizePayload(body);
       const validation = validateRules(normalized);
       if (validation) return json({ error: validation }, 400);
@@ -558,7 +1018,7 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
           current_health, max_health, current_stress, current_sanity, max_sanity,
           money_balance, money_spent, notes, pride, pride_used_in_session, flaw,
           dark_secret, dark_secret_hidden, big_dream, equipped_json,
-          owner_session_id, created_at, updated_at
+          owner_session_id, status, created_at, updated_at
         ) VALUES (
           ${id},
           ${str(identity.firstName, 'Novo') || 'Novo'},
@@ -580,7 +1040,7 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
           ${str(identity.flaw)}, ${str(identity.darkSecret)},
           ${identity.darkSecretHidden === undefined ? true : Boolean(identity.darkSecretHidden)},
           ${str(identity.bigDream)}, ${normalized.equippedJson},
-          ${sessionId}, NOW(), NOW()
+          ${sessionId}, 'complete', NOW(), NOW()
         )
       `;
       await replaceChildren(sql, id, normalized);
@@ -589,6 +1049,24 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
     } catch {
       return json({ error: 'Falha ao salvar novo investigador.' }, 500);
     }
+  }
+
+  // Arvore de Habilidades: somente leitura + desbloqueio pelo jogador.
+  // Nao existem rotas de admin/edicao/reset/reembolso neste Worker.
+  const skillTreeMatch = /^\/api\/characters\/([^/]+)\/skill-tree$/.exec(path);
+  if (skillTreeMatch) {
+    if (method !== 'GET') return json({ error: 'Metodo nao permitido.' }, 405);
+    try {
+      return await handleSkillTreeGet(sql, decodeURIComponent(skillTreeMatch[1]));
+    } catch {
+      return json({ error: 'Falha ao carregar arvore de habilidades.' }, 500);
+    }
+  }
+
+  const skillUnlockMatch = /^\/api\/characters\/([^/]+)\/skill-tree\/unlock$/.exec(path);
+  if (skillUnlockMatch) {
+    if (method !== 'POST') return json({ error: 'Metodo nao permitido.' }, 405);
+    return handleSkillTreeUnlock(request, sql, decodeURIComponent(skillUnlockMatch[1]));
   }
 
   const match = /^\/api\/characters\/([^/]+)$/.exec(path);
@@ -614,15 +1092,21 @@ async function handleApi(request: Request, env: Env, sql: Sql): Promise<Response
         if (!existing) {
           return json({ error: 'Investigador não encontrado.' }, 404);
         }
-        const body = (await request.json()) as CharacterPayload & { isNpc?: unknown };
+        const body = (await request.json()) as CharacterPayload & {
+          isNpc?: unknown;
+          status?: unknown;
+        };
         void body.isNpc;
+        void body.status;
         const normalized = normalizePayload(body);
         const validation = validateRules(normalized);
         if (validation) return json({ error: validation }, 400);
+        const nextStatus = 'complete';
         const identity = normalized.identity;
         const current = body.current ?? {};
         await sql`
           UPDATE characters SET
+            status = ${nextStatus},
             first_name = ${str(identity.firstName, existing.first_name) || existing.first_name},
             last_name = ${identity.lastName === undefined ? existing.last_name : str(identity.lastName)},
             archetype = ${str(identity.archetype, existing.archetype) || existing.archetype},

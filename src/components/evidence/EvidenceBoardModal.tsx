@@ -4,7 +4,6 @@ import { DeskSlide, SoftScaleIn } from '../motion/MotionPrimitives';
 import {
   Background,
   BackgroundVariant,
-  Controls,
   EdgeLabelRenderer,
   Handle,
   Position,
@@ -27,17 +26,22 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  Hand,
   Image as ImageIcon,
   Link2,
   Loader2,
+  Move,
   Lock,
   LockOpen,
   MapPin,
   Maximize2,
+  Minus,
+  Plus,
   StickyNote,
   Trash2,
   Upload,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -46,9 +50,11 @@ import {
   deleteEvidenceDocument,
   deleteEvidenceEdge,
   deleteEvidenceNode,
+  emitEvidenceDrag,
   fetchEvidenceBoard,
   getSessionId,
-  subscribeToCampaignEvents,
+  subscribeToEvidenceEvents,
+  updateEvidenceBoardSettings,
   updateEvidenceDocument,
   updateEvidenceEdge,
   updateEvidenceNode,
@@ -59,6 +65,7 @@ import type {
   EvidenceDocument,
   EvidenceNode,
   EvidenceNodeKind,
+  EvidencePresenceViewer,
 } from '../../types/evidence';
 import { useHudSound } from '../../sound/SoundProvider';
 import { Skeleton, SkeletonGroup, SkeletonImage } from '../ui/Skeleton';
@@ -81,6 +88,7 @@ interface EvidenceFlowData extends Record<string, unknown> {
   node: EvidenceNode;
   doc?: EvidenceDocument;
   isMaster: boolean;
+  draggingBy?: string | null;
   canDelete: boolean;
   canEditContent: boolean;
   onOpenDoc: (docId: string) => void;
@@ -98,6 +106,7 @@ interface WireData extends Record<string, unknown> {
   label: string | null;
   color: string;
   edgeId: string;
+  canEdit: boolean;
   onEditLabel: (edgeId: string, current: string | null) => void;
   onDeleteEdge: (edgeId: string) => void;
 }
@@ -120,9 +129,130 @@ const NODE_KIND_META: Record<
   LOCATION: { label: 'Local', icon: MapPin },
 };
 
+type EvidenceAuthorRole = 'gm' | 'player' | null;
+
+function normalizeAuthorRole(role: unknown): EvidenceAuthorRole {
+  if (role === 'player' || role === 'PLAYER') return 'player';
+  if (role === 'gm' || role === 'MASTER' || role === 'GM') return 'gm';
+  return null;
+}
+
+/** Cards antigos sem autor ou com anexo/documento oficial são protegidos por segurança. */
+function isGmProtectedNode(node: EvidenceNode): boolean {
+  return (
+    Boolean(node.isGmDocument) ||
+    node.kind === 'DOCUMENT' ||
+    Boolean(node.documentId) ||
+    normalizeAuthorRole(node.createdByRole) !== 'player'
+  );
+}
+
+function formatAuthorDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+}
+
+function authorInfoFor(node: EvidenceNode): {
+  label: string;
+  initials: string;
+  fullName: string;
+  isGm: boolean;
+  tooltip: string;
+} {
+  const role = normalizeAuthorRole(node.createdByRole);
+  const storedName = node.createdByName?.trim() || '';
+  const isGm = role !== 'player';
+  // Card antigo sem autor/nome registrado: exibe "Agência" sem erro.
+  const legacyAgency = isGm && !storedName;
+  const fullName = storedName || (legacyAgency ? 'Agência' : 'Investigador');
+  const parts = fullName.split(/\s+/).filter(Boolean);
+  const shortName = parts[0] || fullName;
+  const initials = legacyAgency
+    ? 'AG'
+    : isGm
+      ? 'M'
+      : parts.length > 1
+        ? `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase()
+        : (parts[0] ?? 'IN').slice(0, 2).toUpperCase();
+  const label = isGm ? (legacyAgency ? 'Agência' : shortName) : shortName;
+  const date = formatAuthorDate(node.createdAt || node.updatedAt);
+  const editedBy =
+    node.updatedByName && node.updatedByName.trim() && node.updatedByName.trim() !== fullName
+      ? ` • Editado por ${node.updatedByName.trim()}`
+      : '';
+  const tooltip = isGm
+    ? `${legacyAgency ? 'Registro antigo da Agência' : `Criado pelo ${fullName}`}${date ? ` em ${date}` : ''}${editedBy}`
+    : `Criado por ${fullName}${date ? ` em ${date}` : ''}${editedBy}`;
+  return { label, initials, fullName, isGm, tooltip };
+}
+
+const EvidenceAuthorFooter: React.FC<{
+  node: EvidenceNode;
+  isMaster: boolean;
+  canDelete: boolean;
+  onDelete: (node: EvidenceNode) => void;
+}> = ({ node, isMaster, canDelete, onDelete }) => {
+  const info = authorInfoFor(node);
+  const protectedForPlayer = info.isGm && !isMaster;
+  const tooltip = `${info.tooltip}${
+    protectedForPlayer
+      ? ' • Documento do Mestre — não pode ser excluído por jogadores'
+      : ''
+  }`;
+  return (
+    <div
+      data-qa="evidence-author-footer"
+      className="mt-1.5 flex items-center justify-between gap-1 border-t border-[#241b12]/10 pt-1"
+    >
+      <span
+        title={tooltip}
+        aria-label={tooltip}
+        data-qa="evidence-author"
+        data-author-role={info.isGm ? 'gm' : 'player'}
+        className="inline-flex min-w-0 items-center gap-1 font-mono text-[8.5px] font-medium tracking-wide text-[#3a2d1d]/60"
+      >
+        <span
+          aria-hidden
+          className={`inline-flex h-3.5 min-w-[18px] shrink-0 items-center justify-center rounded-[3px] border px-1 text-[7.5px] font-bold leading-none ${
+            info.isGm
+              ? 'border-[#132a21]/20 bg-[#132a21]/12 text-[#132a21]/80'
+              : 'border-[#3a2d1d]/15 bg-[#3a2d1d]/10 text-[#3a2d1d]/70'
+          }`}
+        >
+          {info.initials}
+        </span>
+        <span className="truncate">{info.label}</span>
+        {protectedForPlayer && (
+          <Lock className="h-2.5 w-2.5 shrink-0 opacity-60" aria-hidden />
+        )}
+      </span>
+      {canDelete && (
+        <button
+          type="button"
+          data-qa="evidence-delete-node"
+          title="Excluir nota do quadro"
+          aria-label={`Excluir ${node.title} do quadro`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete(node);
+          }}
+          className="nodrag shrink-0 rounded p-0.5 text-[#7a2b2b]/70 transition hover:bg-[#7a2b2b]/10 hover:text-[#7a2b2b]"
+        >
+          <Trash2 className="h-3 w-3" />
+        </button>
+      )}
+    </div>
+  );
+};
+
 function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
   const { data, selected } = props;
-  const { node, doc, isMaster, canDelete, canEditContent } = data;
+  const { node, doc, isMaster, canDelete, canEditContent, draggingBy } = data;
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(node.title);
   const [contentDraft, setContentDraft] = useState(node.content ?? '');
@@ -152,6 +282,12 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
       className="absolute left-1/2 top-[-7px] z-20 h-3.5 w-3.5 -translate-x-1/2 rounded-full border border-[#8a6524] bg-gradient-to-br from-[#f7dc94] to-[#c69332] shadow-[0_2px_4px_rgba(0,0,0,0.55)]"
     />
   );
+
+  const moveBadge = draggingBy ? (
+    <span className="pointer-events-none absolute -bottom-6 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#d99b38]/40 bg-[#0c110f]/95 px-2 py-0.5 font-mono text-[8px] font-bold text-[#f3d18a] shadow-lg">
+      {draggingBy} movendo
+    </span>
+  ) : null;
 
   if (node.kind === 'DOCUMENT') {
     return (
@@ -184,10 +320,10 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
               <ImageIcon className="h-3 w-3" />
             )}
             {doc?.kind === 'PDF'
-              ? 'PDF'
+              ? 'PDF • Agência'
               : doc?.kind === 'TEXT'
-                ? 'Carta'
-                : 'Foto'}
+                ? 'Carta • Agência'
+                : 'Foto • Agência'}
           </span>
           <span className="flex items-center gap-0.5">
             {isMaster && (
@@ -202,16 +338,6 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
                 ) : (
                   <LockOpen className="h-3 w-3" />
                 )}
-              </button>
-            )}
-            {canDelete && (
-              <button
-                type="button"
-                title="Remover do quadro"
-                onClick={() => data.onDeleteNode(node)}
-                className="nodrag rounded p-0.5 text-[#7a2b2b] hover:bg-black/10"
-              >
-                <Trash2 className="h-3 w-3" />
               </button>
             )}
           </span>
@@ -266,18 +392,30 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
             Lupa
           </button>
         </div>
+        <EvidenceAuthorFooter
+          node={node}
+          isMaster={isMaster}
+          canDelete={canDelete}
+          onDelete={data.onDeleteNode}
+        />
         {node.isLocked && (
           <span className="absolute -right-1.5 -top-1.5 rounded-full border border-[#d99b38]/60 bg-[#0c110f] p-0.5 text-[#e5c16c]">
             <Lock className="h-2.5 w-2.5" />
           </span>
         )}
+        {moveBadge}
       </div>
     );
   }
 
   const meta = NODE_KIND_META[node.kind as Exclude<EvidenceNodeKind, 'DOCUMENT'>];
   const Icon = meta.icon;
-  const bg = COLOR_BG[node.color] ?? COLOR_BG.parchment;
+  const isPlayerAuthored = normalizeAuthorRole(node.createdByRole) === 'player';
+  const isPlayerNote = node.kind === 'NOTE' && isPlayerAuthored;
+  const isOfficial = !isPlayerAuthored;
+  const bg = isPlayerNote
+    ? '#faf2dc'
+    : (COLOR_BG[node.color] ?? COLOR_BG.parchment);
 
   return (
     <div
@@ -288,7 +426,11 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
         setEditing(true);
       }}
       className={`relative w-[196px] rounded-[3px] border px-2.5 py-2 text-[#241b12] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.8)] transition ${
-        selected ? 'border-[#d99b38] ring-2 ring-[#d99b38]/40' : 'border-[#a99a7f]'
+        selected
+          ? 'border-[#d99b38] ring-2 ring-[#d99b38]/40'
+          : isOfficial
+            ? 'border-[#9c7c3c]'
+            : 'border-[#b9a57e]'
       }`}
     >
       {pin}
@@ -306,9 +448,9 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
       />
 
       <div className="mb-1 flex items-center justify-between gap-1">
-        <span className="inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase tracking-wider text-[#6b5230]">
-          <Icon className="h-3 w-3" />
-          {meta.label}
+        <span className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[8px] font-bold uppercase tracking-wider text-[#6b5230]">
+          <Icon className="h-3 w-3 shrink-0" />
+          <span className="truncate">{meta.label} • Agência</span>
         </span>
         <span className="flex items-center gap-0.5">
           {isMaster && (
@@ -323,16 +465,6 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
               ) : (
                 <LockOpen className="h-3 w-3" />
               )}
-            </button>
-          )}
-          {canDelete && (
-            <button
-              type="button"
-              title="Remover cartão"
-              onClick={() => data.onDeleteNode(node)}
-              className="nodrag rounded p-0.5 text-[#7a2b2b] hover:bg-black/10"
-            >
-              <Trash2 className="h-3 w-3" />
             </button>
           )}
         </span>
@@ -383,17 +515,26 @@ function EvidenceCardNode(props: NodeProps<EvidenceFlowNode>) {
           <p className="mt-1 whitespace-pre-wrap text-[11px] leading-snug text-[#3a2d1d]">
             {node.content || (
               <span className="italic text-[#6b5a44]">
-                Duplo clique para escrever...
+                {canEditContent
+                  ? 'Duplo clique para escrever...'
+                  : 'Sem anotações dos investigadores.'}
               </span>
             )}
           </p>
         </>
       )}
+      <EvidenceAuthorFooter
+        node={node}
+        isMaster={isMaster}
+        canDelete={canDelete}
+        onDelete={data.onDeleteNode}
+      />
       {node.isLocked && (
         <span className="absolute -right-1.5 -top-1.5 rounded-full border border-[#d99b38]/60 bg-[#0c110f] p-0.5 text-[#e5c16c]">
           <Lock className="h-2.5 w-2.5" />
         </span>
       )}
+      {moveBadge}
     </div>
   );
 }
@@ -423,6 +564,7 @@ function EvidenceWireEdge(props: EdgeProps<WireFlowEdge>) {
   const color = data?.color || '#b83232';
   const label = data?.label;
   const edgeId = data?.edgeId;
+  const canEdit = data?.canEdit !== false;
 
   return (
     <>
@@ -444,7 +586,9 @@ function EvidenceWireEdge(props: EdgeProps<WireFlowEdge>) {
         style={{ cursor: 'pointer' }}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        onClick={() => edgeId && data?.onEditLabel(edgeId, label ?? null)}
+        onClick={() =>
+          canEdit && edgeId && data?.onEditLabel(edgeId, label ?? null)
+        }
       />
       <EdgeLabelRenderer>
         <div
@@ -455,25 +599,33 @@ function EvidenceWireEdge(props: EdgeProps<WireFlowEdge>) {
           }}
           className="nodrag nopan flex items-center gap-1"
         >
-          <button
-            type="button"
-            onClick={() => edgeId && data?.onEditLabel(edgeId, label ?? null)}
-            className="rounded-md border border-[#7a1f1f]/50 bg-[#1a1210]/95 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#f3d18a] shadow-md hover:border-[#d99b38]/70"
-            title="Clique para editar o rótulo do fio"
-          >
-            {label || 'Ligado a'}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (edgeId) data?.onDeleteEdge(edgeId);
-            }}
-            title="Cortar fio"
-            className="rounded-full border border-[#7a1f1f]/60 bg-[#2a1412] p-0.5 text-[#f3b7a8] shadow-md hover:bg-[#5a1f1a]"
-          >
-            <X className="h-2.5 w-2.5" />
-          </button>
+          {canEdit ? (
+            <>
+              <button
+                type="button"
+                onClick={() => edgeId && data?.onEditLabel(edgeId, label ?? null)}
+                className="rounded-md border border-[#7a1f1f]/50 bg-[#1a1210]/95 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#f3d18a] shadow-md hover:border-[#d99b38]/70"
+                title="Clique para editar o rótulo do fio"
+              >
+                {label || 'Ligado a'}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (edgeId) data?.onDeleteEdge(edgeId);
+                }}
+                title="Cortar fio"
+                className="rounded-full border border-[#7a1f1f]/60 bg-[#2a1412] p-0.5 text-[#f3b7a8] shadow-md hover:bg-[#5a1f1a]"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </>
+          ) : label ? (
+            <span className="pointer-events-none rounded-md border border-[#7a1f1f]/40 bg-[#1a1210]/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#d8bc85] shadow-md">
+              {label}
+            </span>
+          ) : null}
         </div>
       </EdgeLabelRenderer>
     </>
@@ -507,13 +659,44 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [lightboxDoc, setLightboxDoc] = useState<EvidenceDocument | null>(null);
   const [showLinkHint, setShowLinkHint] = useState(false);
+  const [presence, setPresence] = useState<EvidencePresenceViewer[]>([]);
+  const [isTouch, setIsTouch] = useState(false);
+  const [touchPanMode, setTouchPanMode] = useState(true);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [pendingDeleteNode, setPendingDeleteNode] = useState<EvidenceNode | null>(null);
   const draggingRef = useRef(false);
   const rfRef = useRef<ReactFlowInstance<EvidenceFlowNode, WireFlowEdge> | null>(
     null
   );
   const mySessionId = getSessionId();
   const { play, playClueReveal } = useHudSound();
-  const revealedIdsRef = useRef<Set<string> | null>(null);
+  // Posições ao vivo (arraste local/remoto) e quem está mexendo em cada nó.
+  const livePositionsRef = useRef<Map<string, { x: number; y: number }>>(
+    new Map()
+  );
+  const draggingByRef = useRef<Map<string, string>>(new Map());
+  const localDragNodeRef = useRef<string | null>(null);
+  const prevPositionsRef = useRef<Map<string, { x: number; y: number }>>(
+    new Map()
+  );
+  const dragEmitRef = useRef<{
+    timer: number | null;
+    pending: { nodeId: string; x: number; y: number } | null;
+  }>({ timer: null, pending: null });
+
+  const canEditBoard = isMaster || board?.playersCanEditEvidenceBoard !== false;
+  const allowNodeDrag = canEditBoard && !(isTouch && touchPanMode);
+  const canConnect = canEditBoard && !(isTouch && touchPanMode);
+  const boardRef = useRef<EvidenceBoardData | null>(null);
+  boardRef.current = board;
+
+  useEffect(() => {
+    const mq = window.matchMedia('(any-pointer: coarse)');
+    const update = () => setIsTouch(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
 
   const openLightbox = useCallback(
     (doc: EvidenceDocument) => {
@@ -523,44 +706,53 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     [play]
   );
 
-  // Nova pista revelada pelo Mestre após o carregamento inicial (só jogador).
-  useEffect(() => {
-    if (!board) return;
-    const revealedIds = new Set(
-      board.documents.filter((d) => d.isRevealed).map((d) => d.id)
-    );
-    const prev = revealedIdsRef.current;
-    if (!prev) {
-      revealedIdsRef.current = revealedIds;
-      return;
-    }
-    let hasNew = false;
-    revealedIds.forEach((id) => {
-      if (!prev.has(id)) hasNew = true;
-    });
-    revealedIdsRef.current = revealedIds;
-    if (hasNew && !isMaster) playClueReveal();
-  }, [board, isMaster, playClueReveal]);
-
   const handleSaveNode = useCallback(
     async (nodeId: string, patch: { title?: string; content?: string }) => {
+      const previous = board?.nodes.find((n) => n.id === nodeId);
+      // Atualização otimista com rollback se o servidor recusar.
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.map((n) =>
+                n.id === nodeId ? { ...n, ...patch } : n
+              ),
+            }
+          : prev
+      );
       try {
-        await updateEvidenceNode(campaignId, nodeId, patch);
+        const { node: updated } = await updateEvidenceNode(
+          campaignId,
+          nodeId,
+          patch
+        );
         setBoard((prev) =>
           prev
             ? {
                 ...prev,
                 nodes: prev.nodes.map((n) =>
-                  n.id === nodeId ? { ...n, ...patch } : n
+                  n.id === nodeId ? updated : n
                 ),
               }
             : prev
         );
       } catch (err) {
+        if (previous) {
+          setBoard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  nodes: prev.nodes.map((n) =>
+                    n.id === nodeId ? previous : n
+                  ),
+                }
+              : prev
+          );
+        }
         setError(err instanceof Error ? err.message : 'Falha ao salvar cartão.');
       }
     },
-    [campaignId]
+    [board, campaignId]
   );
 
   const handleDeleteNode = useCallback(
@@ -568,6 +760,8 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
       setBusy(`node-${node.id}`);
       try {
         await deleteEvidenceNode(campaignId, node.id);
+        livePositionsRef.current.delete(node.id);
+        draggingByRef.current.delete(node.id);
         setBoard((prev) =>
           prev
             ? {
@@ -588,6 +782,17 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     },
     [campaignId]
   );
+
+  const handleRequestDeleteNode = useCallback((node: EvidenceNode) => {
+    setPendingDeleteNode(node);
+  }, []);
+
+  const handleConfirmDeleteNode = useCallback(async () => {
+    const node = pendingDeleteNode;
+    if (!node) return;
+    await handleDeleteNode(node);
+    setPendingDeleteNode(null);
+  }, [handleDeleteNode, pendingDeleteNode]);
 
   const handleToggleLock = useCallback(
     async (node: EvidenceNode) => {
@@ -614,17 +819,21 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
 
   const handleEditEdgeLabel = useCallback(
     async (edgeId: string, current: string | null) => {
+      if (!canEditBoard) {
+        setError('O Mestre pausou as edições do quadro.');
+        return;
+      }
       const next = window.prompt('Rótulo do fio (ex.: "Mesmo calígrafo?"):', current ?? '');
       if (next === null) return;
       try {
-        await updateEvidenceEdge(campaignId, edgeId, { label: next.trim() });
+        const { edge: updated } = await updateEvidenceEdge(campaignId, edgeId, {
+          label: next.trim(),
+        });
         setBoard((prev) =>
           prev
             ? {
                 ...prev,
-                edges: prev.edges.map((e) =>
-                  e.id === edgeId ? { ...e, label: next.trim() || null } : e
-                ),
+                edges: prev.edges.map((e) => (e.id === edgeId ? updated : e)),
               }
             : prev
         );
@@ -632,11 +841,15 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         setError(err instanceof Error ? err.message : 'Falha ao salvar rótulo.');
       }
     },
-    [campaignId]
+    [campaignId, canEditBoard]
   );
 
   const handleDeleteEdge = useCallback(
     async (edgeId: string) => {
+      if (!canEditBoard) {
+        setError('O Mestre pausou as edições do quadro.');
+        return;
+      }
       try {
         await deleteEvidenceEdge(campaignId, edgeId);
         setBoard((prev) =>
@@ -646,7 +859,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         setError(err instanceof Error ? err.message : 'Falha ao cortar fio.');
       }
     },
-    [campaignId]
+    [campaignId, canEditBoard]
   );
 
   const loadBoard = useCallback(async () => {
@@ -659,12 +872,16 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         const docIds = new Set(visibleDocs.map((d) => d.id));
         const visibleNodes = data.nodes.filter(
           (n) =>
-            n.kind !== 'DOCUMENT' ||
-            (n.documentId !== null && docIds.has(n.documentId))
+            !n.isMasterOnly &&
+            (n.kind !== 'DOCUMENT' ||
+              (n.documentId !== null && docIds.has(n.documentId)))
         );
         const nodeIds = new Set(visibleNodes.map((n) => n.id));
         const visibleEdges = data.edges.filter(
-          (e) => nodeIds.has(e.sourceNodeId) && nodeIds.has(e.targetNodeId)
+          (e) =>
+            !e.isMasterOnly &&
+            nodeIds.has(e.sourceNodeId) &&
+            nodeIds.has(e.targetNodeId)
         );
         next = {
           ...data,
@@ -673,6 +890,10 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
           nodes: visibleNodes,
           edges: visibleEdges,
         };
+      }
+      if (!draggingRef.current) {
+        livePositionsRef.current.clear();
+        draggingByRef.current.clear();
       }
       setBoard(next);
       setError(null);
@@ -690,26 +911,275 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     void loadBoard();
   }, [loadBoard]);
 
-  // SSE + polling leve (pausa durante o arraste local)
+  // Sala SSE do quadro: eventos filtrados por papel + presença + resync.
   useEffect(() => {
-    const unsub = subscribeToCampaignEvents(campaignId, {
-      onEvidenceUpdated: () => {
-        if (!draggingRef.current) void loadBoard();
-      },
-    });
-    const timer = window.setInterval(() => {
-      if (!draggingRef.current && !uploadOpen) void loadBoard();
-    }, 4500);
-    return () => {
-      unsub();
-      window.clearInterval(timer);
+    const nodeVisibleNow = (node: EvidenceNode): boolean => {
+      if (isMaster) return true;
+      if (node.isMasterOnly) return false;
+      if (node.kind !== 'DOCUMENT') return true;
+      const b = boardRef.current;
+      return Boolean(
+        node.documentId &&
+          b?.documents.some((d) => d.id === node.documentId && d.isRevealed)
+      );
     };
-  }, [campaignId, loadBoard, uploadOpen]);
+
+    const upsertNode = (node: EvidenceNode) => {
+      if (!nodeVisibleNow(node)) return;
+      setBoard((prev) => {
+        if (!prev) return prev;
+        const exists = prev.nodes.some((n) => n.id === node.id);
+        return {
+          ...prev,
+          nodes: exists
+            ? prev.nodes.map((n) => (n.id === node.id ? node : n))
+            : [...prev.nodes, node],
+        };
+      });
+    };
+
+    const removeNode = (nodeId: string) => {
+      livePositionsRef.current.delete(nodeId);
+      draggingByRef.current.delete(nodeId);
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.filter((n) => n.id !== nodeId),
+              edges: prev.edges.filter(
+                (e) => e.sourceNodeId !== nodeId && e.targetNodeId !== nodeId
+              ),
+            }
+          : prev
+      );
+    };
+
+    const removeDocumentWithNodes = (documentId: string) => {
+      setBoard((prev) => {
+        if (!prev) return prev;
+        const removedNodeIds = new Set(
+          prev.nodes.filter((n) => n.documentId === documentId).map((n) => n.id)
+        );
+        removedNodeIds.forEach((id) => {
+          livePositionsRef.current.delete(id);
+          draggingByRef.current.delete(id);
+        });
+        return {
+          ...prev,
+          documents: prev.documents.filter((d) => d.id !== documentId),
+          nodes: prev.nodes.filter((n) => !removedNodeIds.has(n.id)),
+          edges: prev.edges.filter(
+            (e) =>
+              !removedNodeIds.has(e.sourceNodeId) &&
+              !removedNodeIds.has(e.targetNodeId)
+          ),
+        };
+      });
+    };
+
+    const unsub = subscribeToEvidenceEvents(campaignId, {
+      onConnected: () => {
+        // Reconexão (ou primeira conexão): busca snapshot com URLs novas.
+        void loadBoard();
+      },
+      onPresence: (payload) => setPresence(payload.viewers ?? []),
+      onNodeDragging: (payload) => {
+        if (localDragNodeRef.current === payload.nodeId) return;
+        if (
+          !isMaster &&
+          !boardRef.current?.nodes.some((n) => n.id === payload.nodeId)
+        ) {
+          return;
+        }
+        livePositionsRef.current.set(payload.nodeId, {
+          x: payload.x,
+          y: payload.y,
+        });
+        draggingByRef.current.set(payload.nodeId, payload.actorName);
+        setRfNodes((nodes) =>
+          nodes.map((n) =>
+            n.id === payload.nodeId
+              ? {
+                  ...n,
+                  position: { x: payload.x, y: payload.y },
+                  data: { ...n.data, draggingBy: payload.actorName },
+                }
+              : n
+          )
+        );
+      },
+      onNodeMoved: (payload) => {
+        livePositionsRef.current.delete(payload.node.id);
+        draggingByRef.current.delete(payload.node.id);
+        setRfNodes((nodes) =>
+          nodes.map((n) =>
+            n.id === payload.node.id
+              ? {
+                  ...n,
+                  position: { x: payload.node.x, y: payload.node.y },
+                  data: { ...n.data, draggingBy: null },
+                }
+              : n
+          )
+        );
+        upsertNode(payload.node);
+      },
+      onNodeCreated: (payload) => {
+        if (!nodeVisibleNow(payload.node)) return;
+        upsertNode(payload.node);
+        play('pinDrop');
+      },
+      onNodeUpdated: (payload) => {
+        if (!nodeVisibleNow(payload.node)) {
+          removeNode(payload.node.id);
+          return;
+        }
+        upsertNode(payload.node);
+      },
+      onNodeHidden: (payload) => removeNode(payload.nodeId),
+      onNodeDeleted: (payload) => removeNode(payload.nodeId),
+      onEdgeCreated: (payload) => {
+        const b = boardRef.current;
+        if (
+          !isMaster &&
+          b &&
+          !(
+            b.nodes.some((n) => n.id === payload.edge.sourceNodeId) &&
+            b.nodes.some((n) => n.id === payload.edge.targetNodeId)
+          )
+        ) {
+          return;
+        }
+        setBoard((prev) => {
+          if (!prev) return prev;
+          const exists = prev.edges.some((e) => e.id === payload.edge.id);
+          return {
+            ...prev,
+            edges: exists
+              ? prev.edges.map((e) =>
+                  e.id === payload.edge.id ? payload.edge : e
+                )
+              : [...prev.edges, payload.edge],
+          };
+        });
+        play('stringStretch');
+      },
+      onEdgeUpdated: (payload) => {
+        setBoard((prev) =>
+          prev
+            ? {
+                ...prev,
+                edges: prev.edges.some((e) => e.id === payload.edge.id)
+                  ? prev.edges.map((e) =>
+                      e.id === payload.edge.id ? payload.edge : e
+                    )
+                  : [...prev.edges, payload.edge],
+              }
+            : prev
+        );
+      },
+      onEdgeDeleted: (payload) => {
+        setBoard((prev) =>
+          prev
+            ? {
+                ...prev,
+                edges: prev.edges.filter((e) => e.id !== payload.edgeId),
+              }
+            : prev
+        );
+      },
+      onDocumentCreated: (payload) => {
+        const doc = payload.document;
+        if (!isMaster && !doc.isRevealed) return;
+        setBoard((prev) => {
+          if (!prev) return prev;
+          const exists = prev.documents.some((d) => d.id === doc.id);
+          return {
+            ...prev,
+            documents: exists
+              ? prev.documents.map((d) => (d.id === doc.id ? doc : d))
+              : [...prev.documents, doc],
+          };
+        });
+        if (payload.node) upsertNode(payload.node);
+      },
+      onDocumentRevealed: (payload) => {
+        const doc = payload.document;
+        if (!isMaster && !doc.isRevealed) return;
+        setBoard((prev) => {
+          if (!prev) return prev;
+          const exists = prev.documents.some((d) => d.id === doc.id);
+          return {
+            ...prev,
+            documents: exists
+              ? prev.documents.map((d) => (d.id === doc.id ? doc : d))
+              : [...prev.documents, doc],
+          };
+        });
+        if (payload.node) upsertNode(payload.node);
+        playClueReveal();
+      },
+      onDocumentUpdated: (payload) => {
+        const doc = payload.document;
+        if (!isMaster && !doc.isRevealed) return;
+        setBoard((prev) => {
+          if (!prev) return prev;
+          const exists = prev.documents.some((d) => d.id === doc.id);
+          return {
+            ...prev,
+            documents: exists
+              ? prev.documents.map((d) => (d.id === doc.id ? doc : d))
+              : [...prev.documents, doc],
+            nodes: prev.nodes.map((n) =>
+              n.documentId === doc.id
+                ? { ...n, title: doc.title, content: doc.description }
+                : n
+            ),
+          };
+        });
+      },
+      onDocumentHidden: (payload) => removeDocumentWithNodes(payload.documentId),
+      onDocumentDeleted: (payload) => removeDocumentWithNodes(payload.documentId),
+      onBoardSettingsUpdated: (payload) =>
+        setBoard((prev) =>
+          prev
+            ? {
+                ...prev,
+                playersCanEditEvidenceBoard: payload.playersCanEditEvidenceBoard,
+              }
+            : prev
+        ),
+    });
+    return () => unsub();
+  }, [campaignId, isMaster, loadBoard, play, playClueReveal]);
+
+  // Reconexão resiliente: volta à aba/janela ou foco refaz o snapshot.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && !draggingRef.current) {
+        void loadBoard();
+      }
+    };
+    const timer = window.setInterval(refresh, 20000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [loadBoard]);
 
   // Esc fecha primeiro o lightbox, depois o modal de upload
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (pendingDeleteNode) {
+        setPendingDeleteNode(null);
+        return;
+      }
       if (lightboxDoc) {
         setLightboxDoc(null);
         return;
@@ -720,39 +1190,47 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxDoc, uploadOpen]);
+  }, [lightboxDoc, uploadOpen, pendingDeleteNode]);
 
   // Converter quadro da API -> nós/fios do React Flow
   useEffect(() => {
     if (!board) return;
     const docsById = new Map(board.documents.map((d) => [d.id, d]));
-    const nodes: EvidenceFlowNode[] = board.nodes.map((n) => ({
-      id: n.id,
-      type: 'evidence',
-      position: { x: n.x, y: n.y },
-      draggable: isMaster || !n.isLocked,
-      zIndex: n.zIndex,
-      style: { zIndex: n.zIndex },
-      data: {
-        node: n,
-        doc: n.documentId ? docsById.get(n.documentId) : undefined,
-        isMaster,
-        canDelete:
-          isMaster ||
-          (n.kind !== 'DOCUMENT' &&
-            !n.isLocked &&
-            Boolean(n.createdBySessionId) &&
-            n.createdBySessionId === mySessionId),
-        canEditContent: isMaster || n.kind !== 'DOCUMENT',
-        onOpenDoc: (docId: string) => {
-          const doc = docsById.get(docId);
-          if (doc) openLightbox(doc);
+    const live = livePositionsRef.current;
+    const draggingBy = draggingByRef.current;
+    const nodes: EvidenceFlowNode[] = board.nodes.map((n) => {
+      const pos = live.get(n.id) ?? { x: n.x, y: n.y };
+      const isPlayerAuthored = normalizeAuthorRole(n.createdByRole) === 'player';
+      const isPlayerNote = n.kind === 'NOTE' && isPlayerAuthored;
+      const playerCanTouch = canEditBoard && !n.isLocked;
+      return {
+        id: n.id,
+        type: 'evidence',
+        position: pos,
+        draggable: allowNodeDrag && (isMaster || !n.isLocked),
+        zIndex: n.zIndex,
+        style: { zIndex: n.zIndex },
+        data: {
+          node: n,
+          doc: n.documentId ? docsById.get(n.documentId) : undefined,
+          isMaster,
+          draggingBy: draggingBy.get(n.id) ?? null,
+          // Qualquer jogador exclui cards de jogadores; documentos/pistas do
+          // Mestre (ou legado sem autor) ficam protegidos para jogadores.
+          canDelete: isMaster || (playerCanTouch && !isGmProtectedNode(n)),
+          canEditContent: isMaster
+            ? n.kind !== 'DOCUMENT'
+            : playerCanTouch && isPlayerNote,
+          onOpenDoc: (docId: string) => {
+            const doc = docsById.get(docId);
+            if (doc) openLightbox(doc);
+          },
+          onSaveNode: (nodeId, patch) => void handleSaveNode(nodeId, patch),
+          onDeleteNode: (node) => handleRequestDeleteNode(node),
+          onToggleLock: (node) => void handleToggleLock(node),
         },
-        onSaveNode: (nodeId, patch) => void handleSaveNode(nodeId, patch),
-        onDeleteNode: (node) => void handleDeleteNode(node),
-        onToggleLock: (node) => void handleToggleLock(node),
-      },
-    }));
+      };
+    });
     const edges: WireFlowEdge[] = board.edges.map((e) => ({
       id: e.id,
       type: 'wire',
@@ -764,6 +1242,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         edgeId: e.id,
         label: e.label,
         color: e.color,
+        canEdit: isMaster || canEditBoard,
         onEditLabel: (edgeId, current) =>
           void handleEditEdgeLabel(edgeId, current),
         onDeleteEdge: (edgeId) => void handleDeleteEdge(edgeId),
@@ -775,8 +1254,10 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     board,
     isMaster,
     mySessionId,
+    canEditBoard,
+    allowNodeDrag,
     handleSaveNode,
-    handleDeleteNode,
+    handleRequestDeleteNode,
     handleToggleLock,
     handleEditEdgeLabel,
     handleDeleteEdge,
@@ -796,15 +1277,66 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     []
   );
 
-  const onNodeDragStart = useCallback(() => {
-    draggingRef.current = true;
-  }, []);
+  const onNodeDragStart = useCallback(
+    (_: unknown, node: EvidenceFlowNode) => {
+      draggingRef.current = true;
+      localDragNodeRef.current = node.id;
+      livePositionsRef.current.set(node.id, {
+        x: node.position.x,
+        y: node.position.y,
+      });
+      const current = boardRef.current?.nodes.find((n) => n.id === node.id);
+      prevPositionsRef.current.set(node.id, {
+        x: current?.x ?? node.position.x,
+        y: current?.y ?? node.position.y,
+      });
+    },
+    []
+  );
+
+  // Arraste ao vivo: throttle 80ms, volátil (não grava no banco).
+  const onNodeDrag = useCallback(
+    (_: unknown, node: EvidenceFlowNode) => {
+      localDragNodeRef.current = node.id;
+      draggingRef.current = true;
+      livePositionsRef.current.set(node.id, {
+        x: node.position.x,
+        y: node.position.y,
+      });
+      const state = dragEmitRef.current;
+      state.pending = {
+        nodeId: node.id,
+        x: node.position.x,
+        y: node.position.y,
+      };
+      if (state.timer === null) {
+        state.timer = window.setTimeout(() => {
+          state.timer = null;
+          const next = state.pending;
+          state.pending = null;
+          if (next) void emitEvidenceDrag(campaignId, next);
+        }, 80);
+      }
+    },
+    [campaignId]
+  );
 
   const onNodeDragStop = useCallback(
-    (_: unknown, node: EvidenceFlowNode) => {
+    async (_: unknown, node: EvidenceFlowNode) => {
+      const state = dragEmitRef.current;
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      state.pending = null;
       draggingRef.current = false;
+      localDragNodeRef.current = null;
       const x = Math.round(node.position.x);
       const y = Math.round(node.position.y);
+      const previous = prevPositionsRef.current.get(node.id);
+      prevPositionsRef.current.delete(node.id);
+      livePositionsRef.current.delete(node.id);
+      // Otimista: aplica já a posição solta; se o servidor recusar, volta.
       setBoard((prev) =>
         prev
           ? {
@@ -815,34 +1347,88 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
             }
           : prev
       );
-      void updateEvidenceNode(campaignId, node.id, { x, y }).catch((err) => {
-        setError(err instanceof Error ? err.message : 'Falha ao mover cartão.');
-        void loadBoard();
-      });
+      try {
+        const { node: updated } = await updateEvidenceNode(
+          campaignId,
+          node.id,
+          { x, y }
+        );
+        setBoard((prev) =>
+          prev
+            ? {
+                ...prev,
+                nodes: prev.nodes.map((n) =>
+                  n.id === node.id ? updated : n
+                ),
+              }
+            : prev
+        );
+      } catch (err) {
+        if (previous) {
+          livePositionsRef.current.set(node.id, previous);
+          setBoard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  nodes: prev.nodes.map((n) =>
+                    n.id === node.id
+                      ? { ...n, x: previous.x, y: previous.y }
+                      : n
+                  ),
+                }
+              : prev
+          );
+          // Limpa o override depois que o React Flow restaurar a posição.
+          window.setTimeout(() => {
+            livePositionsRef.current.delete(node.id);
+          }, 0);
+        }
+        setError(
+          err instanceof Error ? err.message : 'Falha ao mover cartão.'
+        );
+      }
     },
-    [campaignId, loadBoard]
+    [campaignId]
   );
 
   const onConnect = useCallback(
     async (connection: Connection) => {
       if (!connection.source || !connection.target) return;
       if (connection.source === connection.target) return;
+      if (!canEditBoard) {
+        setError('O Mestre pausou as edições do quadro.');
+        return;
+      }
       try {
-        await createEvidenceEdge(campaignId, {
+        const { edge } = await createEvidenceEdge(campaignId, {
           sourceNodeId: connection.source,
           targetNodeId: connection.target,
         });
         play('stringStretch');
         setShowLinkHint(false);
-        await loadBoard();
+        setBoard((prev) =>
+          prev
+            ? {
+                ...prev,
+                edges: prev.edges.some((e) => e.id === edge.id)
+                  ? prev.edges
+                  : [...prev.edges, edge],
+              }
+            : prev
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Falha ao criar fio.');
       }
     },
-    [campaignId, loadBoard]
+    [campaignId, canEditBoard, play]
   );
 
   const addCard = async (kind: EvidenceNodeKind) => {
+    if (!canEditBoard) {
+      setError('O Mestre pausou as edições do quadro.');
+      return;
+    }
+    if (!isMaster && kind !== 'NOTE') return;
     const count = board?.nodes.length ?? 0;
     const x = 140 + (count % 5) * 220;
     const y = 110 + Math.floor(count / 5) * 190;
@@ -856,7 +1442,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
           : 'Onde? O que há aqui?';
     setBusy(`add-${kind}`);
     try {
-      await createEvidenceNode(campaignId, {
+      const { node } = await createEvidenceNode(campaignId, {
         kind,
         title: defaultTitle,
         content: defaultContent,
@@ -865,8 +1451,17 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         color:
           kind === 'SUSPECT' ? 'crimson' : kind === 'LOCATION' ? 'sage' : 'amber',
       });
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.some((n) => n.id === node.id)
+                ? prev.nodes
+                : [...prev.nodes, node],
+            }
+          : prev
+      );
       play('pinDrop');
-      await loadBoard();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao criar cartão.');
     } finally {
@@ -922,6 +1517,31 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
     }
   };
 
+  const toggleBoardSettings = async () => {
+    if (!isMaster || !board) return;
+    setSettingsBusy(true);
+    try {
+      const result = await updateEvidenceBoardSettings(
+        campaignId,
+        !board.playersCanEditEvidenceBoard
+      );
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              playersCanEditEvidenceBoard: result.playersCanEditEvidenceBoard,
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Falha ao atualizar o quadro.'
+      );
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
   const pinnedDocIds = useMemo(
     () =>
       new Set(
@@ -944,6 +1564,40 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
           >
             <X className="h-3 w-3" />
           </button>
+        </div>
+      )}
+
+      {/* Presença leve: investigadores olhando o quadro agora */}
+      {!loading && board && presence.length > 0 && (
+        <div
+          className="pointer-events-none fixed right-3 top-3 z-30 flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0d1411]/90 px-2.5 py-1 text-[10px] font-semibold text-zinc-200 shadow-lg backdrop-blur-md"
+          title={presence
+            .map((v) =>
+              v.role === 'master' ? `${v.name} (Mestre)` : v.name
+            )
+            .join(', ')}
+        >
+          <span
+            aria-hidden
+            className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+          />
+          <Users className="h-3 w-3 text-emerald-200" />
+          <span>{presence.length}</span>
+          <span className="hidden max-w-[150px] truncate font-mono text-[9px] font-medium uppercase tracking-wider text-zinc-400 sm:inline">
+            {presence
+              .slice(0, 4)
+              .map((v) =>
+                v.role === 'master'
+                  ? 'M'
+                  : v.name
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((p) => p[0]?.toUpperCase() ?? '')
+                      .join('')
+              )
+              .join(' ')}
+          </span>
         </div>
       )}
 
@@ -986,6 +1640,7 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onNodeDragStart={onNodeDragStart}
+              onNodeDrag={onNodeDrag}
               onNodeDragStop={onNodeDragStop}
               onConnect={onConnect}
               onInit={(instance) => {
@@ -995,7 +1650,10 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
               fitViewOptions={{ padding: 0.25 }}
               minZoom={0.25}
               maxZoom={2}
-              nodesConnectable
+              nodesDraggable={allowNodeDrag}
+              nodesConnectable={canConnect}
+              panOnDrag={isTouch ? !touchPanMode : true}
+              zoomOnPinch
               proOptions={{ hideAttribution: true }}
               onPaneClick={() => setShowLinkHint(false)}
             >
@@ -1004,11 +1662,6 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
                 gap={26}
                 size={1.4}
                 color="rgba(212,168,83,0.22)"
-              />
-              <Controls
-                position="bottom-left"
-                showInteractive={false}
-                className="epi-evidence-controls"
               />
             </ReactFlow>
             </div>
@@ -1149,19 +1802,16 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         )}
       </AnimatePresence>
 
-      {!loading && board && board.nodes.length === 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-10 flex justify-center">
-          <p className="rounded-xl border border-white/10 bg-black/60 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur">
-            Quadro vazio: crie notas, suspeitos ou locais, ou fixe um documento do Acervo.
-          </p>
-        </div>
-      )}
-
       </div>
 
       {/* Dock inferior central: toolbar do quadro (+ linha de navegação do Mestre) */}
       {!loading && board && (
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex flex-col items-center gap-2 px-3">
+        {board.nodes.length === 0 && (
+          <p className="pointer-events-none max-w-[min(92vw,420px)] rounded-xl border border-white/10 bg-black/70 px-3 py-2 text-center text-[11px] text-zinc-200 shadow-lg backdrop-blur">
+            Quadro vazio: crie notas, suspeitos ou locais, ou fixe um documento do Acervo.
+          </p>
+        )}
         {showLinkHint && (
           <div className="pointer-events-auto flex max-w-[min(92vw,680px)] items-start gap-2 rounded-xl border border-[#d99b38]/25 bg-[#1e1509]/95 px-3 py-1.5 text-[11px] text-[#f3d18a] shadow-xl backdrop-blur-md">
             <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1173,37 +1823,48 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
         <div
           role="toolbar"
           aria-label="Ferramentas do Quadro de Evidências"
-          className="epifania-no-scrollbar pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-white/10 bg-[#0d1411]/92 p-1 text-[11px] text-zinc-100 shadow-2xl backdrop-blur-md"
+          className="evidence-toolbar pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0d1411]/92 p-1.5 text-[11px] text-zinc-100 shadow-2xl backdrop-blur-md"
         >
+          {!isMaster && !canEditBoard && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/25 bg-amber-950/30 px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-wider text-amber-200">
+              <Lock className="h-3 w-3" /> Somente leitura
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void addCard('NOTE')}
-            disabled={busy === 'add-NOTE'}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
+            disabled={busy === 'add-NOTE' || !canEditBoard}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <StickyNote className="h-3.5 w-3.5 text-[#e5c16c]" /> + Nota
+            <StickyNote className="h-3.5 w-3.5 text-[#e5c16c]" />{' '}
+            {isMaster ? '+ Nota' : '+ Nova Nota'}
           </button>
-          <button
-            type="button"
-            onClick={() => void addCard('SUSPECT')}
-            disabled={busy === 'add-SUSPECT'}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
-          >
-            <User className="h-3.5 w-3.5 text-rose-300" /> + Suspeito
-          </button>
-          <button
-            type="button"
-            onClick={() => void addCard('LOCATION')}
-            disabled={busy === 'add-LOCATION'}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
-          >
-            <MapPin className="h-3.5 w-3.5 text-emerald-300" /> + Local
-          </button>
+          {isMaster && (
+            <>
+              <button
+                type="button"
+                onClick={() => void addCard('SUSPECT')}
+                disabled={busy === 'add-SUSPECT' || !canEditBoard}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <User className="h-3.5 w-3.5 text-rose-300" /> + Suspeito
+              </button>
+              <button
+                type="button"
+                onClick={() => void addCard('LOCATION')}
+                disabled={busy === 'add-LOCATION' || !canEditBoard}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <MapPin className="h-3.5 w-3.5 text-emerald-300" /> + Local
+              </button>
+            </>
+          )}
           <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-white/10" />
           <button
             type="button"
             onClick={() => setShowLinkHint((v) => !v)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+            disabled={!canConnect}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
               showLinkHint
                 ? 'bg-[#d99b38] text-[#0b0f0d]'
                 : 'text-zinc-100 hover:bg-white/[0.08]'
@@ -1211,12 +1872,52 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
           >
             <Link2 className={`h-3.5 w-3.5 ${showLinkHint ? '' : 'text-[#e06a6a]'}`} /> Ligar Fio
           </button>
+          {isTouch && (
+            <button
+              type="button"
+              onClick={() => setTouchPanMode((v) => !v)}
+              title="Alternar entre mover a câmera e arrastar nós ou conectar fios"
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                !touchPanMode
+                  ? 'bg-[#d99b38] text-[#0b0f0d]'
+                  : 'text-zinc-100 hover:bg-white/[0.08]'
+              }`}
+            >
+              {touchPanMode ? (
+                <>
+                  <Hand className="h-3.5 w-3.5" /> Câmera
+                </>
+              ) : (
+                <>
+                  <Move className="h-3.5 w-3.5" /> Arrastar Nós
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => rfRef.current?.zoomOut({ duration: 180 })}
+            aria-label="Zoom Out"
+            title="Diminuir zoom"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
+          >
+            <Minus className="h-4 w-4 text-[#e5c16c]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => rfRef.current?.zoomIn({ duration: 180 })}
+            aria-label="Zoom In"
+            title="Aumentar zoom"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
+          >
+            <Plus className="h-4 w-4 text-[#e5c16c]" />
+          </button>
           <button
             type="button"
             onClick={() =>
               rfRef.current?.fitView({ padding: 0.22, duration: 280 })
             }
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-zinc-100 transition hover:bg-white/[0.08]"
           >
             <Maximize2 className="h-3.5 w-3.5 text-[#e5c16c]" /> Ajustar Zoom
           </button>
@@ -1245,6 +1946,29 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
               <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-white/10" />
               <button
                 type="button"
+                onClick={() => void toggleBoardSettings()}
+                disabled={settingsBusy}
+                title="Pausar ou liberar as edições dos jogadores no quadro"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition disabled:opacity-50 ${
+                  !board.playersCanEditEvidenceBoard
+                    ? 'bg-amber-500/25 text-amber-100'
+                    : 'text-zinc-100 hover:bg-white/[0.08]'
+                }`}
+              >
+                {board.playersCanEditEvidenceBoard ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5 text-amber-200" /> Pausar
+                    Edições
+                  </>
+                ) : (
+                  <>
+                    <LockOpen className="h-3.5 w-3.5 text-emerald-200" />{' '}
+                    Liberar Edições
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setUploadOpen(true)}
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#d99b38] px-2.5 py-1.5 font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c]"
               >
@@ -1269,6 +1993,71 @@ export const EvidenceBoardModal: React.FC<EvidenceBoardModalProps> = ({
               void loadBoard();
             }}
           />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {pendingDeleteNode && (
+          <div
+            key="evidence-delete-confirm"
+            className="epifania-dark fixed inset-0 z-[97] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPendingDeleteNode(null);
+            }}
+          >
+            <SoftScaleIn className="w-full max-w-sm">
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-label="Excluir nota do quadro compartilhado"
+                data-qa="evidence-delete-confirm"
+                className="w-full overflow-hidden rounded-2xl border border-[#d4a853]/30 bg-[#0d1411] text-zinc-100 shadow-2xl"
+              >
+                <div className="border-b border-white/10 bg-[#132a21] px-4 py-3">
+                  <p className="font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-[#d99b38]">
+                    Quadro de Evidências
+                  </p>
+                  <h3 className="mt-0.5 font-editorial text-lg font-semibold text-white">
+                    Excluir esta nota do quadro compartilhado?
+                  </h3>
+                </div>
+                <div className="space-y-2 px-4 py-3 text-xs leading-relaxed text-zinc-300">
+                  <p className="truncate font-semibold text-zinc-100">
+                    {pendingDeleteNode.title}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    As linhas vermelhas ligadas a este card também serão removidas.
+                    Esta ação não pode ser desfeita.
+                  </p>
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-white/10 px-4 py-3">
+                  <button
+                    type="button"
+                    data-qa="evidence-delete-cancel"
+                    disabled={busy === `node-${pendingDeleteNode.id}`}
+                    onClick={() => setPendingDeleteNode(null)}
+                    className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-white/[0.06] disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    data-qa="evidence-delete-confirm-button"
+                    disabled={busy === `node-${pendingDeleteNode.id}`}
+                    onClick={() => void handleConfirmDeleteNode()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-60"
+                  >
+                    {busy === `node-${pendingDeleteNode.id}` ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            </SoftScaleIn>
+          </div>
         )}
       </AnimatePresence>
 

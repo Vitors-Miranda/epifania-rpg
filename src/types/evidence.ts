@@ -30,9 +30,15 @@ export interface EvidenceNode {
   rotation: number;
   color: string;
   isLocked: boolean;
+  isMasterOnly: boolean;
   zIndex: number;
-  createdByRole: 'MASTER' | 'PLAYER';
+  createdByRole: 'gm' | 'player';
   createdBySessionId: string | null;
+  createdByName: string | null;
+  createdByCharacterId: string | null;
+  isGmDocument?: boolean;
+  updatedByName?: string | null;
+  createdAt?: string;
   updatedAt: string;
 }
 
@@ -43,12 +49,31 @@ export interface EvidenceEdge {
   targetNodeId: string;
   label: string | null;
   color: string;
+  isMasterOnly: boolean;
+  createdByRole: 'gm' | 'player';
+  createdBySessionId: string | null;
+  createdByName: string | null;
   createdAt: string;
 }
 
 export interface EvidenceBoardData {
   isMaster: boolean;
+  playersCanEditEvidenceBoard: boolean;
   documents: EvidenceDocument[];
   nodes: EvidenceNode[];
   edges: EvidenceEdge[];
+}
+
+export interface EvidencePresenceViewer {
+  clientId: string;
+  name: string;
+  role: 'master' | 'player';
+}
+
+export interface EvidenceDragPayload {
+  nodeId: string;
+  x: number;
+  y: number;
+  actorName: string;
+  actorRole?: 'MASTER' | 'PLAYER';
 }

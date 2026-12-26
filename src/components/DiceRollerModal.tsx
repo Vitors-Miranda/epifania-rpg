@@ -19,7 +19,6 @@ interface DiceRollerModalProps {
   pride: string;
   prideUsedInSession: boolean;
   onPushRoll: (stressAdded: number) => void;
-  onDomHazardSanityLoss: () => void;
   onUsePride: () => void;
 }
 
@@ -31,14 +30,11 @@ interface RollOutcome {
   pushAddedStress: boolean;
   prideBonusApplied: boolean;
   allowPush: boolean;
-  isDomInvocation: boolean;
-  domHazardLostSanity: boolean;
 }
 
 interface PendingMeta {
   kind: 'roll' | 'push';
   allowPush: boolean;
-  isDomInvocation: boolean;
 }
 
 const SIDES_ORDER: DieSides[] = [4, 6, 8, 10, 12, 20];
@@ -93,7 +89,6 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
   pride,
   prideUsedInSession,
   onPushRoll,
-  onDomHazardSanityLoss,
   onUsePride,
 }) => {
   const reduced = useReducedMotion();
@@ -135,15 +130,23 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
       );
       setPoolCount(total);
       trayRef.current?.clear();
+      let throwTimer: number | null = null;
       if (rollRequest.autoRoll) {
         pendingMetaRef.current = {
           kind: 'roll',
           allowPush: rollRequest.allowPush,
-          isDomInvocation: Boolean(rollRequest.isDomInvocation),
         };
         play('diceRoll');
-        trayRef.current?.throwPool(6, total);
+        // Lança a bandeja depois do commit: em StrictMode (dev) a bandeja é
+        // montada, descartada e remontada; o arremesso precisa ir para a
+        // instância viva para o resultado não ficar preso em "Rolando...".
+        throwTimer = window.setTimeout(() => {
+          trayRef.current?.throwPool(6, total);
+        }, 30);
       }
+      return () => {
+        if (throwTimer !== null) window.clearTimeout(throwTimer);
+      };
     } else {
       setPoolCount(1);
       trayRef.current?.clear();
@@ -194,15 +197,12 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
           pushAddedStress: hasOne,
           prideBonusApplied: prev?.prideBonusApplied ?? false,
           allowPush: meta.allowPush,
-          isDomInvocation: false,
-          domHazardLostSanity: false,
         }));
         onPushRoll(hasOne ? 1 : 0);
         return;
       }
 
       if (meta?.kind === 'roll') {
-        const hasOneDom = meta.isDomInvocation && ones > 0;
         setResult({
           expression,
           successes,
@@ -211,10 +211,7 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
           pushAddedStress: false,
           prideBonusApplied: false,
           allowPush: meta.allowPush,
-          isDomInvocation: meta.isDomInvocation,
-          domHazardLostSanity: hasOneDom,
         });
-        if (hasOneDom) onDomHazardSanityLoss();
         return;
       }
 
@@ -227,11 +224,9 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
         pushAddedStress: prev?.pushAddedStress ?? false,
         prideBonusApplied: prev?.prideBonusApplied ?? false,
         allowPush: prev?.allowPush ?? true,
-        isDomInvocation: prev?.isDomInvocation ?? false,
-        domHazardLostSanity: prev?.domHazardLostSanity ?? false,
       }));
     },
-    [onPushRoll, onDomHazardSanityLoss, play]
+    [onPushRoll, play]
   );
 
   const handleRollingChange = useCallback((rolling: boolean) => {
@@ -292,7 +287,6 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
     pendingMetaRef.current = {
       kind: 'roll',
       allowPush: rollRequest?.allowPush ?? true,
-      isDomInvocation: Boolean(rollRequest?.isDomInvocation),
     };
     setResult(null);
     play('diceRoll');
@@ -304,7 +298,6 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
     pendingMetaRef.current = {
       kind: 'push',
       allowPush: result.allowPush,
-      isDomInvocation: false,
     };
     play('dicePush');
     trayRef.current?.pushMisses();
@@ -472,11 +465,6 @@ export const DiceRollerModal: React.FC<DiceRollerModalProps> = ({
                           {result.prideBonusApplied && (
                             <span className="ml-1 text-brass-300">
                               (+1 Orgulho)
-                            </span>
-                          )}
-                          {result.isDomInvocation && result.ones > 0 && (
-                            <span className="ml-1 text-rose-300">
-                              • −1 Sanidade (Dom)
                             </span>
                           )}
                         </span>

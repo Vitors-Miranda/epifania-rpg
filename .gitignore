@@ -25,3 +25,6 @@ uploads/*
 *.log
 .DS_Store
 Thumbs.db
+
+# Relatórios e capturas da suíte de QA (Playwright)
+qa-report/

@@ -1,12 +1,17 @@
-import React from 'react';
-import { Minus, Plus, RotateCcw, Sparkles, Star } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Lock, Minus, Plus, RotateCcw, Sparkles, Star, X } from 'lucide-react';
 import {
   ATTRIBUTE_DEFINITIONS,
   campaignConfig,
   type AttributeKey,
 } from '../config/campaignConfig';
 import type { AttributesMap, DerivedMaximums } from '../types/character';
-import { getAttributeMaxForKey, getAttributeScaleTier } from '../utils/yzeCalculations';
+import {
+  getAttributeMaxForKey,
+  getAttributeScaleTier,
+  getMaxTalentsLimit,
+} from '../utils/yzeCalculations';
+import { useHudSound } from '../sound/SoundProvider';
 import { AttributeRadar } from './AttributeRadar';
 
 interface PrimaryAttributesBlockProps {
@@ -16,8 +21,11 @@ interface PrimaryAttributesBlockProps {
   usedPoints: number;
   totalPoints: number;
   skills?: Record<string, number>;
+  /** Vagas de Especialidades/Dons ocupadas (trava redução de INT/PRE). */
+  usedTalentSlots?: number;
   onChangeAttribute: (key: AttributeKey, delta: number) => void;
   onResetAttributes: () => void;
+  onGoToTalents?: () => void;
 }
 
 const VERTEX_PLACEMENT: Record<AttributeKey, string> = {
@@ -34,16 +42,119 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
   usedPoints,
   totalPoints,
   skills,
+  usedTalentSlots = 0,
   onChangeAttribute,
   onResetAttributes,
+  onGoToTalents,
 }) => {
   const remainingPoints = totalPoints - usedPoints;
+  const { playBlocked } = useHudSound();
+  const [blocked, setBlocked] = useState<{
+    key: AttributeKey;
+    name: string;
+    nextMax: number;
+    nonce: number;
+  } | null>(null);
+  const blockTimerRef = useRef<number | null>(null);
+
+  const dismissBlocked = () => {
+    if (blockTimerRef.current !== null) {
+      window.clearTimeout(blockTimerRef.current);
+      blockTimerRef.current = null;
+    }
+    setBlocked(null);
+  };
+
+  useEffect(
+    () => () => {
+      if (blockTimerRef.current !== null) {
+        window.clearTimeout(blockTimerRef.current);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!blocked) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissBlocked();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [blocked]);
+
+  const handleDecrease = (def: (typeof ATTRIBUTE_DEFINITIONS)[number]) => {
+    const nextValue = attributes[def.key] - 1;
+    if (
+      nextValue >= campaignConfig.MIN_BASE_ATTRIBUTE &&
+      (def.key === 'INT' || def.key === 'PRE')
+    ) {
+      const nextAttributes = { ...attributes, [def.key]: nextValue };
+      const nextMax = getMaxTalentsLimit(nextAttributes);
+      if (usedTalentSlots > nextMax) {
+        playBlocked();
+        setBlocked({ key: def.key, name: def.name, nextMax, nonce: Date.now() });
+        if (blockTimerRef.current !== null) {
+          window.clearTimeout(blockTimerRef.current);
+        }
+        blockTimerRef.current = window.setTimeout(() => setBlocked(null), 8000);
+        return;
+      }
+    }
+    onChangeAttribute(def.key, -1);
+  };
 
   return (
     <section
       aria-labelledby="heading-base-attributes"
       className="rounded-2xl border border-parchment-300 bg-parchment-50 p-5 shadow-sm sm:p-7"
     >
+      {/* Alerta evidente: redução de INT/PRE bloqueada por Especialidades/Dons */}
+      {blocked && (
+        <div
+          key={blocked.nonce}
+          role="alert"
+          aria-live="assertive"
+          data-qa="attribute-block-banner"
+          className="epi-shake epi-block-flash mb-5 flex flex-wrap items-start gap-3 rounded-xl border-2 border-rose-400/90 bg-[#2a0b12] px-3.5 py-3 text-rose-50 shadow-[0_14px_34px_-14px_rgba(244,63,94,0.75)]"
+        >
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-400/50 bg-rose-500/15 text-rose-200">
+            <Lock className="h-5 w-5" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1 basis-52">
+            <p className="text-sm font-bold leading-snug text-white">
+              Ação bloqueada: remova Especialidades/Dons antes de reduzir{' '}
+              {blocked.key} ({blocked.name}) (teto atual: {blocked.nextMax}).
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-rose-100/90">
+              O valor atual ainda sustenta os talentos escolhidos. Ajuste INT/PRE
+              ou remova um talento para liberar a redução.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {onGoToTalents && (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissBlocked();
+                  onGoToTalents();
+                }}
+                className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#d99b38] px-3 py-2 text-xs font-bold text-[#0b0f0d] transition hover:bg-[#e5a93c]"
+              >
+                Ir para Especialidades e Dons
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissBlocked}
+              aria-label="Fechar aviso de bloqueio"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-300/40 text-rose-100 transition hover:bg-rose-500/20"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+        </div>
+      )}
       {/* Cabeçalho Clean */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -90,12 +201,15 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
 
           return (
             <div
-              key={def.key}
+              key={`${def.key}:${blocked?.key === def.key ? blocked.nonce : 0}`}
               title={def.description}
+              data-qa={`attribute-card-${def.key}`}
               className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)] transition ${
-                isKey
-                  ? 'border-brass-500/60 bg-brass-100/35'
-                  : 'border-parchment-300 bg-parchment-50 hover:border-parchment-400'
+                blocked?.key === def.key
+                  ? 'epi-shake epi-block-flash border-rose-400 bg-rose-950/25'
+                  : isKey
+                    ? 'border-brass-500/60 bg-brass-100/35'
+                    : 'border-parchment-300 bg-parchment-50 hover:border-parchment-400'
               } ${VERTEX_PLACEMENT[def.key]}`}
             >
               <div className="min-w-0">
@@ -121,7 +235,7 @@ export const PrimaryAttributesBlock: React.FC<PrimaryAttributesBlockProps> = ({
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onChangeAttribute(def.key, -1)}
+                  onClick={() => handleDecrease(def)}
                   disabled={!canDecrease}
                   aria-label={`Diminuir ${def.name}`}
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-stone-100 transition hover:bg-white/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-stone-400"

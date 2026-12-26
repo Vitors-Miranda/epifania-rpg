@@ -199,7 +199,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
                   role="tab"
                   aria-selected={npcFilter === value}
                   onClick={() => setNpcFilter(value)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`epi-touch rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                     npcFilter === value
                       ? 'border-argus-900 bg-argus-900 text-parchment-50'
                       : 'border-parchment-300 bg-parchment-50 text-stone-700 hover:bg-parchment-200'
@@ -213,7 +213,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
               <button
                 type="button"
                 onClick={onCreateNpc}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-argus-900/20 bg-argus-900 px-3.5 py-2 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800"
+                className="epi-touch inline-flex items-center gap-1.5 rounded-xl border border-argus-900/20 bg-argus-900 px-3.5 py-2 text-xs font-semibold text-parchment-50 shadow-sm transition hover:bg-argus-800"
               >
                 <Plus className="h-4 w-4 text-brass-400" />
                 Novo NPC / Criatura
@@ -237,7 +237,7 @@ export const CharacterHub: React.FC<CharacterHubProps> = ({
               + Criar Novo Investigador
             </span>
             <p className="mt-2 max-w-xs text-xs leading-relaxed text-stone-600">
-              Criação guiada em 5 etapas: Identificação, 14 pts de Atributos, até 10 pts de Perícias, Especialidades/Dons e Equipamento Inicial.
+              Criação guiada em 6 etapas: Identificação, 14 pts de Atributos, até 10 pts de Perícias, Especialidades/Dons, Equipamento Inicial e Revisão.
             </p>
           </button>
 

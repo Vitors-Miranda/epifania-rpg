@@ -19,6 +19,7 @@ import type {
   SceneTokenInfo,
   SceneTokenKind,
   TacticalScene,
+  TokensVitalsUpdatedPayload,
 } from '../../types/scene';
 import type {
   MusicCategory,
@@ -26,11 +27,19 @@ import type {
   SystemAudioState,
 } from '../../types/audio';
 import type {
+  MasterSkillTreeResponse,
+  SkillNodePayload,
+  SkillTreeNode,
+  SkillTreeEdge,
+} from '../../types/skillTree';
+import type {
   EvidenceBoardData,
   EvidenceDocument,
+  EvidenceDragPayload,
   EvidenceEdge,
   EvidenceNode,
   EvidenceNodeKind,
+  EvidencePresenceViewer,
 } from '../../types/evidence';
 import {
   getClientId,
@@ -261,9 +270,66 @@ export async function selectCampaignCharacter(
   });
 }
 
+/** Claim online por ficha do catálogo: cria/reutiliza o vínculo e valida presença (TTL). */
+export async function claimCampaignCharacter(
+  campaignId: string,
+  characterId: string,
+  displayName?: string
+): Promise<Campaign & { campaignCharacterId?: string; expiresAt?: string }> {
+  return requestJson<Campaign & { campaignCharacterId?: string; expiresAt?: string }>(
+    `/campaigns/${campaignId}/session/claim`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ characterId, displayName }),
+    }
+  );
+}
+
+/** Libera imediatamente a trava online de um investigador (escape do Mestre). */
+export async function forceReleaseCampaignCharacter(
+  campaignId: string,
+  campaignCharacterId?: string
+): Promise<{ ok: boolean; released: number }> {
+  return requestJson<{ ok: boolean; released: number }>(
+    `/campaigns/${campaignId}/session/force-release`,
+    {
+      method: 'POST',
+      headers: gmHeaders(campaignId),
+      body: JSON.stringify({ campaignCharacterId }),
+    }
+  );
+}
+
+/** Adiciona um item encontrado na sessão direto na ficha real do personagem. */
+export interface CampaignInventoryItemInput {
+  name: string;
+  weight?: number;
+  quantity?: number;
+  description?: string;
+  category?: string;
+  imageUrl?: string;
+}
+
+export async function addCampaignInventoryItem(
+  campaignId: string,
+  instanceId: string,
+  input: CampaignInventoryItemInput
+): Promise<CharacterSheetState> {
+  const updated = await requestJson<CharacterSheetState>(
+    `/campaigns/${campaignId}/characters/${instanceId}/items`,
+    {
+      method: 'POST',
+      headers: gmHeaders(campaignId),
+      body: JSON.stringify(input),
+    }
+  );
+  return normalizeCharacterSheet(updated);
+}
+
 export interface CampaignPresenceEntry {
   memberId: string;
   campaignCharacterId: string;
+  sourceCharacterId?: string | null;
   name: string;
   archetype: string;
   portraitUrl: string;
@@ -476,6 +542,7 @@ export async function releaseCampaignSession(
     await fetch(`${API_BASE}/campaigns/${campaignId}/session/release`, {
       method: 'POST',
       keepalive: true,
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'x-session-token': getSessionToken(),
@@ -649,6 +716,7 @@ export interface CreateSceneTokenInput {
   imageUrl?: string | null;
   characterId?: string | null;
   campaignCharacterId?: string | null;
+  showVitalsToPlayers?: boolean;
   x?: number;
   y?: number;
   rotation?: number;
@@ -699,6 +767,29 @@ export async function deleteSceneToken(
   );
 }
 
+/** Lista leve de personagens da campanha para o seletor de tokens do Mestre. */
+export async function fetchLinkedCharacterOptions(
+  campaignId: string
+): Promise<import('../../types/scene').LinkedCharacterOption[]> {
+  return requestJson(`/campaigns/${campaignId}/characters/light`, {
+    headers: gmHeaders(campaignId),
+  });
+}
+
+/**
+ * Aviso leve para a Mesa após salvar a ficha pelo Worker 24/7. Só chame com o
+ * túnel online; falhas são silenciosas.
+ */
+export async function syncCharacterVitalsToTable(
+  campaignId: string,
+  characterId: string
+): Promise<void> {
+  await requestJson(
+    `/campaigns/${campaignId}/tokens/sync-character/${encodeURIComponent(characterId)}`,
+    { method: 'POST', headers: gmHeaders(campaignId) }
+  );
+}
+
 export async function fetchMyCampaignNote(
   campaignId: string
 ): Promise<CampaignNote> {
@@ -736,6 +827,7 @@ export interface CampaignStreamHandlers {
   onEvidenceUpdated?: (payload: { type?: string }) => void;
   onSceneChanged?: (payload: { campaignId?: string; sceneId?: string; activeSceneId?: string }) => void;
   onSceneUpdated?: (payload: { sceneId?: string }) => void;
+  onTokensVitalsUpdated?: (payload: TokensVitalsUpdatedPayload) => void;
 }
 
 export function subscribeToCampaignEvents(
@@ -793,6 +885,19 @@ export function subscribeToCampaignEvents(
       handlers.onSceneUpdated?.(parsed);
     } catch {
       handlers.onSceneUpdated?.({});
+    }
+  });
+
+  source.addEventListener('tokens:vitals-updated', (ev) => {
+    try {
+      const parsed = JSON.parse(
+        (ev as MessageEvent).data
+      ) as TokensVitalsUpdatedPayload;
+      if (parsed && typeof parsed.characterId === 'string') {
+        handlers.onTokensVitalsUpdated?.(parsed);
+      }
+    } catch {
+      // ignore
     }
   });
 
@@ -866,11 +971,17 @@ export function subscribeToCampaignEvents(
 // ============================================================================
 function evidenceHeaders(): Record<string, string> {
   const token = getSessionToken();
-  return {
+  const headers: Record<string, string> = {
     'x-session-token': token,
     'x-session-id': token,
     'x-client-id': getClientId(),
   };
+  if (activeCampaignIdContext) {
+    headers['x-campaign-id'] = activeCampaignIdContext;
+    const gmToken = getGmToken(activeCampaignIdContext);
+    if (gmToken) headers['x-gm-token'] = gmToken;
+  }
+  return headers;
 }
 
 async function readApiError(response: Response): Promise<string> {
@@ -1034,6 +1145,125 @@ export async function deleteEvidenceEdge(
   });
 }
 
+export async function updateEvidenceBoardSettings(
+  campaignId: string,
+  playersCanEditEvidenceBoard: boolean
+): Promise<{ playersCanEditEvidenceBoard: boolean }> {
+  return requestJson(`/campaigns/${campaignId}/evidence/settings`, {
+    method: 'PATCH',
+    body: JSON.stringify({ playersCanEditEvidenceBoard }),
+  });
+}
+
+/** Arraste efêmero (sem gravar no banco): não lança erro na UI. */
+export function emitEvidenceDrag(
+  campaignId: string,
+  payload: { nodeId: string; x: number; y: number }
+): Promise<void> {
+  return fetch(`${API_BASE}/campaigns/${campaignId}/evidence/dragging`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...evidenceHeaders(),
+    },
+    body: JSON.stringify(payload),
+  })
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+export interface EvidenceStreamHandlers {
+  onConnected?: () => void;
+  onPresence?: (payload: { viewers: EvidencePresenceViewer[] }) => void;
+  onNodeDragging?: (payload: EvidenceDragPayload) => void;
+  onNodeMoved?: (payload: { node: EvidenceNode }) => void;
+  onNodeCreated?: (payload: { node: EvidenceNode }) => void;
+  onNodeUpdated?: (payload: { node: EvidenceNode }) => void;
+  onNodeHidden?: (payload: { nodeId: string }) => void;
+  onNodeDeleted?: (payload: { nodeId: string }) => void;
+  onEdgeCreated?: (payload: { edge: EvidenceEdge }) => void;
+  onEdgeUpdated?: (payload: { edge: EvidenceEdge }) => void;
+  onEdgeDeleted?: (payload: { edgeId: string }) => void;
+  onDocumentCreated?: (payload: {
+    document: EvidenceDocument;
+    node: EvidenceNode | null;
+  }) => void;
+  onDocumentRevealed?: (payload: {
+    document: EvidenceDocument;
+    node: EvidenceNode | null;
+  }) => void;
+  onDocumentUpdated?: (payload: { document: EvidenceDocument }) => void;
+  onDocumentHidden?: (payload: { documentId: string }) => void;
+  onDocumentDeleted?: (payload: { documentId: string }) => void;
+  onBoardSettingsUpdated?: (payload: {
+    playersCanEditEvidenceBoard: boolean;
+  }) => void;
+}
+
+/**
+ * Sala SSE do Quadro de Evidências: recebe apenas eventos permitidos ao papel
+ * (o backend filtra por Mestre/Jogador antes de escrever no stream).
+ */
+export function subscribeToEvidenceEvents(
+  campaignId: string,
+  handlers: EvidenceStreamHandlers
+): () => void {
+  const token = encodeURIComponent(getSessionToken());
+  const clientId = encodeURIComponent(getClientId());
+  const gmToken = getGmToken(campaignId);
+  const query = new URLSearchParams({
+    sessionToken: decodeURIComponent(token),
+    sessionId: decodeURIComponent(token),
+    clientId: decodeURIComponent(clientId),
+  });
+  if (gmToken) query.set('gmToken', gmToken);
+  const source = new EventSource(
+    `${API_BASE}/campaigns/${campaignId}/evidence/events?${query.toString()}`,
+    { withCredentials: true }
+  );
+
+  const parse = <T,>(ev: MessageEvent): T | null => {
+    try {
+      return rewriteTableUrls(JSON.parse(ev.data) as T);
+    } catch {
+      return null;
+    }
+  };
+  const bind = <T,>(
+    event: string,
+    handler?: (payload: T) => void
+  ) => {
+    if (!handler) return;
+    source.addEventListener(event, (ev) => {
+      const parsed = parse<T>(ev as MessageEvent);
+      if (parsed !== null) handler(parsed);
+    });
+  };
+
+  source.addEventListener('connected', () => handlers.onConnected?.());
+  bind('evidence:presence', handlers.onPresence);
+  bind('evidence:node-dragging', handlers.onNodeDragging);
+  bind('evidence:node-moved', handlers.onNodeMoved);
+  bind('evidence:node-created', handlers.onNodeCreated);
+  bind('evidence:node-updated', handlers.onNodeUpdated);
+  bind('evidence:node-hidden', handlers.onNodeHidden);
+  bind('evidence:node-deleted', handlers.onNodeDeleted);
+  bind('evidence:edge-created', handlers.onEdgeCreated);
+  bind('evidence:edge-updated', handlers.onEdgeUpdated);
+  bind('evidence:edge-deleted', handlers.onEdgeDeleted);
+  bind('evidence:document-created', handlers.onDocumentCreated);
+  bind('evidence:document-revealed', handlers.onDocumentRevealed);
+  bind('evidence:document-updated', handlers.onDocumentUpdated);
+  bind('evidence:document-hidden', handlers.onDocumentHidden);
+  bind('evidence:document-deleted', handlers.onDocumentDeleted);
+  bind('evidence:board-settings-updated', handlers.onBoardSettingsUpdated);
+
+  return () => {
+    source.close();
+  };
+}
+
 // ============================================================================
 // SISTEMA DE ÁUDIO / MÚSICAS DO MESTRE
 // ============================================================================
@@ -1135,4 +1365,90 @@ export async function updateAudioState(patch: {
   });
   if (!response.ok) throw new Error(await readApiError(response));
   return rewriteTableUrls((await response.json()) as SystemAudioState);
+}
+
+// ============================================================================
+// ARVORE DE HABILIDADES (rotas do Mestre, protegidas por requireMaster)
+// ============================================================================
+
+export async function fetchMasterSkillTree(): Promise<MasterSkillTreeResponse> {
+  return requestJson<MasterSkillTreeResponse>('/master/skill-tree');
+}
+
+export async function createSkillTreeNode(
+  payload: SkillNodePayload
+): Promise<SkillTreeNode> {
+  const res = await requestJson<{ node: SkillTreeNode }>(
+    '/master/skill-tree/nodes',
+    { method: 'POST', body: JSON.stringify(payload) }
+  );
+  return res.node;
+}
+
+export async function updateSkillTreeNode(
+  nodeId: string,
+  payload: Partial<SkillNodePayload>
+): Promise<SkillTreeNode> {
+  const res = await requestJson<{ node: SkillTreeNode }>(
+    `/master/skill-tree/nodes/${encodeURIComponent(nodeId)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  );
+  return res.node;
+}
+
+export async function deleteSkillTreeNode(
+  nodeId: string
+): Promise<{ ok: boolean; removedProgress: number }> {
+  return requestJson<{ ok: boolean; removedProgress: number }>(
+    `/master/skill-tree/nodes/${encodeURIComponent(nodeId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function createSkillTreeEdge(
+  sourceId: string,
+  targetId: string
+): Promise<SkillTreeEdge> {
+  const res = await requestJson<{ edge: SkillTreeEdge }>(
+    '/master/skill-tree/edges',
+    { method: 'POST', body: JSON.stringify({ sourceId, targetId }) }
+  );
+  return res.edge;
+}
+
+export async function deleteSkillTreeEdge(edgeId: string): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>(
+    `/master/skill-tree/edges/${encodeURIComponent(edgeId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function grantCharacterSkillPoints(
+  characterId: string,
+  delta: number,
+  reason?: string
+): Promise<{ characterId: string; skillPoints: number }> {
+  return requestJson<{ characterId: string; skillPoints: number }>(
+    `/master/characters/${encodeURIComponent(characterId)}/skill-points`,
+    { method: 'POST', body: JSON.stringify({ delta, reason }) }
+  );
+}
+
+export async function grantAllSkillPoints(
+  delta: number,
+  reason?: string
+): Promise<{ count: number }> {
+  return requestJson<{ count: number }>('/master/skill-tree/grant-all', {
+    method: 'POST',
+    body: JSON.stringify({ delta, reason }),
+  });
+}
+
+export async function resetCharacterSkillTree(
+  characterId: string
+): Promise<{ refunded: number; skillPoints: number; cleared: number }> {
+  return requestJson<{ refunded: number; skillPoints: number; cleared: number }>(
+    `/master/characters/${encodeURIComponent(characterId)}/skill-tree/reset`,
+    { method: 'POST' }
+  );
 }
